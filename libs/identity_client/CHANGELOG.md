@@ -7,6 +7,13 @@ section of the docs site for details.
 
 ### Added
 
+- Optional `expected_audience` on `verify_token` and
+  `make_verify_dependency` (ADR-21): verifies the `aud` of app session
+  tokens issued by identity's SSO handoff. `VerifiedPrincipal` gains
+  `audience` and `issued_at` (both `None` by default). Default behaviour
+  is unchanged; a token carrying `aud` is still rejected when no audience
+  is expected.
+
 - Initial package (T10): `JWKSCache` (fetch + monotonic-TTL cache +
   refresh-on-unknown-`kid`), the framework-free `verify_token` returning
   a `VerifiedPrincipal`, and `make_verify_dependency` for FastAPI
