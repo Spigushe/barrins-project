@@ -12,6 +12,7 @@ jobs:
     outputs:
       back: ${{ steps.filter.outputs.back }}
       identity: ${{ steps.filter.outputs.identity }}
+      identity_gate: ${{ steps.filter.outputs.identity_gate }}
       front: ${{ steps.filter.outputs.front }}
       tolaria_news: ${{ steps.filter.outputs.tolaria_news }}
       goblin_guide: ${{ steps.filter.outputs.goblin_guide }}
@@ -30,6 +31,9 @@ jobs:
               - 'libs/dc_calendar/**'
             identity:
               - 'apps/barrins_identity/**'
+              - 'libs/identity_client/**'
+            identity_gate:
+              - 'apps/identity_gate/**'
               - 'libs/identity_client/**'
             front:
               - 'apps/tamiyo_scroll/**'
@@ -145,6 +149,32 @@ jobs:
           uv run ruff format --check .
           uv run ty check
           uv run pytest
+
+  identity_gate:
+    needs: changes
+    if: needs.changes.outputs.identity_gate == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/identity_gate
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - name: Install deps
+        run: uv sync --all-groups
+      - name: Lint (ruff)
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+      - name: Security (bandit)
+        run: uv run bandit -q -c pyproject.toml -r app -ll
+      - name: Types (ty)
+        run: uv run ty check
+      - name: Tests (pytest)
+        run: uv run pytest
 
   front:
     needs: changes
@@ -296,12 +326,12 @@ jobs:
 
   ci-required:
     if: always()
-    needs: [changes, back, identity, front, tolaria_news, goblin_guide, scripture, karn, ops, docs]
+    needs: [changes, back, identity, identity_gate, front, tolaria_news, goblin_guide, scripture, karn, ops, docs]
     runs-on: ubuntu-latest
     steps:
       - name: Verify no triggered job failed
         run: |
-          for r in "${{ needs.back.result }}" "${{ needs.identity.result }}" "${{ needs.front.result }}" "${{ needs.tolaria_news.result }}" "${{ needs.goblin_guide.result }}" "${{ needs.scripture.result }}" "${{ needs.karn.result }}" "${{ needs.ops.result }}" "${{ needs.docs.result }}"; do
+          for r in "${{ needs.back.result }}" "${{ needs.identity.result }}" "${{ needs.identity_gate.result }}" "${{ needs.front.result }}" "${{ needs.tolaria_news.result }}" "${{ needs.goblin_guide.result }}" "${{ needs.scripture.result }}" "${{ needs.karn.result }}" "${{ needs.ops.result }}" "${{ needs.docs.result }}"; do
             if [ "$r" = "failure" ] || [ "$r" = "cancelled" ]; then
               echo "A required job failed or was cancelled: $r"
               exit 1

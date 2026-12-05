@@ -174,8 +174,11 @@ promoted to `staging` by a single merge-commit PR (§18.5).
       screen + tests; `ssoAuthorize` / `useSsoAuthorize` in the shared
       `@barrins/goblin-guide` library (lib 112 tests, shell 27 tests,
       Tamiyo Scroll still type-checks).
-- [ ] **`apps/identity_gate`** (Agent 6): `/_gate/login`, `/callback`,
-      `/verify`, `/logout`; renewal; CI job; tests.
+- [x] **`apps/identity_gate`** (Agent 6, 2026-12-05): `/_gate/login`,
+      `/callback`, `/verify`, `/logout`, `/health`; renewal through
+      `/sso/refresh`; fail-closed; `__Host-` cookies; `next` also read
+      from nginx's `X-Original-URI`; `identity_gate` CI job (ruff,
+      bandit, ty, pytest); 80 tests, 100 % coverage (identity mocked).
 - [ ] **ops** (Agent 3): `karn_jupyter.yml`, role `karn_jupyter`
       (Docker JupyterLab, gate systemd unit, nginx vhost with
       `auth_request` + `limit_req` + WebSocket), `register_ssl`, secrets

@@ -1976,6 +1976,17 @@ cookie, `gate_session` (the app session token): `HttpOnly`, `Secure`,
   (role no longer sufficient → static denial page).
 - `GET /_gate/logout` — clears `gate_session`, redirects to Goblin Guide.
 
+Implementation notes (2026-12-05, `apps/identity_gate` built; the decision
+above is unchanged): the cookies are named `__Host-gate_session` and
+`__Host-gate_state` (the `__Host-` prefix stops a sibling
+`*.barrins-codex.org` site from planting them; dropped only with
+`COOKIE_SECURE=false` for local http); the recheck interval is the
+environment variable `RECHECK_SECONDS`; `/_gate/verify` allows with `204`
+and answers `503` (nginx: `500`) when identity or its JWKS is unreachable;
+nginx's `@login` location proxies to `/_gate/login` with the original path
+in `X-Original-URI`, since nginx cannot URL-encode `$request_uri` into
+`?next=`. See `apps/identity_gate/README.md`.
+
 *`ops/my-server` (Agent 3)* — `karn_jupyter.yml` + role `karn_jupyter`:
 `register_ssl`; JupyterLab in Docker bound to `127.0.0.1`; the gate as a
 systemd service bound to `127.0.0.1`; an nginx vhost with `auth_request`
