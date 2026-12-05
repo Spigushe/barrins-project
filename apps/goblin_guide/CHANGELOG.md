@@ -3,6 +3,18 @@
 Format: Keep a Changelog + Semantic Versioning — see the Changelog
 section of the docs site for details.
 
+## [Unreleased]
+
+### Added
+
+- `/sso?app=<key>&state=<state>` route — the Goblin Guide side of the SSO
+  handoff to gate-protected applications (ADR-21, first consumer
+  `karn-jupyter`). Behind `RequireAuth`, so a signed-out visit goes
+  through `/login?next=` first. Calls `POST /api/v1/sso/authorize` once
+  per visit and follows the returned redirect; renders a denial (`403`),
+  an "unavailable" notice (`404`), an incomplete-link notice, or a retry
+  for any other error. Never decides access itself.
+
 ## [2.0.0] "Morningtide" - 2026-09-06
 
 ### Added

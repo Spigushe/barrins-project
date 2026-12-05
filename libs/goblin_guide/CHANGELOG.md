@@ -3,6 +3,15 @@
 Format: Keep a Changelog + Semantic Versioning — see the Changelog
 section of the docs site for details.
 
+## [Unreleased]
+
+### Added
+
+- `client.ssoAuthorize(applicationKey, state)` and the `useSsoAuthorize`
+  mutation over `POST /api/v1/sso/authorize` (ADR-21), with
+  `ssoAuthorizeResponseSchema` — `redirect_url` must be an http(s) URL.
+  Exports `SsoAuthorizeResponse` and `SsoAuthorizeVariables`.
+
 ## [2.0.0] "Morningtide" - 2026-09-06
 
 ### Added

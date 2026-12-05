@@ -170,7 +170,10 @@ promoted to `staging` by a single merge-commit PR (§18.5).
       exposes `audience` / `issued_at` on `VerifiedPrincipal` for the
       gate's renewal timing. 32 tests, 100 % coverage; `barrins_api`'s
       Tamiyo Scroll + auth-dependent suites (437 tests) still green.
-- [ ] **Goblin Guide** (Agent 2): `/sso` route + denial screen + tests.
+- [x] **Goblin Guide** (Agent 2, 2026-12-05): `/sso` route + denial
+      screen + tests; `ssoAuthorize` / `useSsoAuthorize` in the shared
+      `@barrins/goblin-guide` library (lib 112 tests, shell 27 tests,
+      Tamiyo Scroll still type-checks).
 - [ ] **`apps/identity_gate`** (Agent 6): `/_gate/login`, `/callback`,
       `/verify`, `/logout`; renewal; CI job; tests.
 - [ ] **ops** (Agent 3): `karn_jupyter.yml`, role `karn_jupyter`
