@@ -157,10 +157,14 @@ promoted to `staging` by a single merge-commit PR (§18.5).
 - [x] Decide sub-decision 1 (auth enforcement) — **option (b)**, a live
       role check against `barrins_identity` (2026-08-29, ADR-16).
 - [x] Settle the mechanism and sub-decisions 2–6 (2026-12-05, ADR-21).
-- [ ] **identity** (Agent 6): `applications.sso_redirect_uri` +
+- [x] **identity** (Agent 6, 2026-12-05): `applications.sso_redirect_uri` +
       `sso_handoff_codes` migration; `POST /sso/authorize`,
       `/sso/token`, `/sso/refresh`; `app_session` token; tests for every
       negative case in A-3 / A-4 below.
+      Done: migration `b8c9d0e1f2a3` (upgrade / downgrade / re-upgrade
+      and `alembic check` verified), 35 route + 14 token tests, full
+      suite 406 passed at 98.24 % coverage; `integration.md` §4.10 / §8.8
+      rewritten. A-3.8 (true concurrency) stays a manual case.
 - [ ] **`libs/identity_client`** (Agent 6): optional
       `expected_audience` on `verify_token`, default unchanged.
 - [ ] **Goblin Guide** (Agent 2): `/sso` route + denial screen + tests.
