@@ -55,7 +55,9 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-InaccessiblePaths=-/var/run/docker.sock -/run/docker.sock -/etc/letsencrypt -/var/lib/postgresql
+# The notebook sync's deploy key and clone (karn_notebooks_sync role) are
+# root 0700 already; hidden here too (acceptance case I-7).
+InaccessiblePaths=-/var/run/docker.sock -/run/docker.sock -/etc/letsencrypt -/var/lib/postgresql -/var/lib/karn_notebooks_sync
 MemoryMax={{ karn_jupyter_config.memory_max }}
 TasksMax=512
 

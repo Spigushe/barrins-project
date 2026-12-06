@@ -26,6 +26,18 @@ section of the docs site for details.
   (2026-12-06) hit exactly that: port `8031` was already held by a
   service outside this repository, the gate never bound, and nginx
   answered 500; the gate moved to `8041`.
+- `roles/karn_notebooks_sync/` (T9, ADR-21 "Notebook retrieval"), first
+  role of `karn_jupyter.yml`: pushes the workbench's notebooks, outputs
+  and execution counts cleared, to the private repository
+  `Spigushe/karn-notebooks` (`notebooks/` folder, deletions included).
+  A standard-library script run by a `karn_notebooks_sync` oneshot unit
+  (root with only `CAP_DAC_READ_SEARCH`, never follows links, reads only
+  files owned by `karn_jupyter`), hourly timer, on demand with
+  `--tags notebooks-sync`; a failed push stops the play before anything
+  is deployed. The deploy key is generated on the host and never leaves
+  it; GitHub's host keys are pinned from `api.github.com/meta`. The
+  `karn_jupyter` unit cannot see `/var/lib/karn_notebooks_sync`. The
+  script's tests run in the `ops` CI job.
 - `fastapi_backend_run_migrations` (default `true`) on the
   `fastapi_backend` role: `false` skips `alembic upgrade head` for an app
   with no database (the identity gate).

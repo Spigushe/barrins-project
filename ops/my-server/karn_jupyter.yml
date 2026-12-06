@@ -21,6 +21,8 @@
 #   ansible-playbook karn_jupyter.yml -e deploy_env=production
 # Acceptance from the feature branch, before it reaches staging:
 #   ansible-playbook karn_jupyter.yml -e karn_jupyter_git_branch=proj/karn-jupyter
+# Push the notebooks to Spigushe/karn-notebooks now, and nothing else:
+#   ansible-playbook karn_jupyter.yml --tags notebooks-sync
 - name: Deploy the Karn Jupyter workbench and its identity gate
   hosts: spigushe
   become: true
@@ -99,6 +101,13 @@
       tags: [karn_jupyter, deploy]
 
   roles:
+    # First, before anything is deployed or restarted: push the notebooks
+    # (outputs stripped) to their repository, so every redeploy or version
+    # bump is preceded by a backup (acceptance case I-4). A failed push
+    # stops the play.
+    - role: karn_notebooks_sync
+      tags: [karn_jupyter, deploy, notebooks-sync]
+
     - role: github_token
       tags: [karn_jupyter, deploy]
 

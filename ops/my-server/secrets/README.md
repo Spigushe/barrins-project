@@ -203,6 +203,13 @@ cp secrets/karn_jupyter/notebooks.env.example secrets/karn_jupyter/notebooks.env
   `karn_tablets_ro`; the `.example` carries the SQL, which grants `SELECT`
   on `bs_*`/`mj_*`/`kt_*` only.
 
+The notebook sync's **deploy key** (push access to `Spigushe/karn-notebooks`)
+has no file here and no `.example`: the `karn_notebooks_sync` role generates
+it on the host (`/var/lib/karn_notebooks_sync/deploy_key`, root `0600`), so
+its private half never leaves the server. The first run stops with the
+public half in its message; add it to the repository with write access and
+run the playbook again (see `roles/karn_notebooks_sync/README.md`).
+
 ## Safety
 
 - **Never commit a real secret file under `secrets/`** (`.example` files

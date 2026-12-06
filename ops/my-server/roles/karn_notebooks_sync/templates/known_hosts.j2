@@ -1,0 +1,5 @@
+# Managed by Ansible (karn_notebooks_sync role): GitHub's SSH host keys, as
+# published over HTTPS at https://api.github.com/meta.
+{% for key in karn_notebooks_sync_github_meta.json.ssh_keys %}
+github.com {{ key }}
+{% endfor %}

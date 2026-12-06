@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | **Target** | A new `ops/my-server` role + playbook, a `register_ssl` entry and nginx vhost for `karn-jupyter.barrins-codex.org`, a DNS record, and a Jupyter access secret | / |
 | **Initial date** | 2026-08-28 | Split out of T8 |
-| **Status** | 🟡 **Design settled (2026-12-05), build in progress** (identity, client, Goblin Guide, gate and ops done; notebook sync, DNS, docs and acceptance open) — mechanism and sub-decisions 2–6 recorded in [ADR-21](../../../content/ops/architecture/decisions.md#adr-21-goblin-guide-sso-code-handoff-session-return-for-spas); branch `proj/karn-jupyter`. Originally split out of T8 (2026-08-28) | / |
+| **Status** | 🟡 **Design settled (2026-12-05), build in progress** (identity, client, Goblin Guide, gate, ops, notebook sync and DNS done; deployed on staging 2026-12-06; docs and acceptance open) — mechanism and sub-decisions 2–6 recorded in [ADR-21](../../../content/ops/architecture/decisions.md#adr-21-goblin-guide-sso-code-handoff-session-return-for-spas); branch `proj/karn-jupyter`. Originally split out of T8 (2026-08-28) | / |
 | **Source** | [ADR-15](../../../content/ops/architecture/decisions.md#adr-15-karn-tablets-observability--job-health-and-jupyter-lab) — the Jupyter Lab half (the run-health half of ADR-15 is closed: folded into D2/F1, no new tracker/endpoint) | / |
 | **Dependency** | T6 (done via #106 — real `bs_*`/`kt_*` data to explore), T8 (done — the read-only DB credential and shared-secret patterns to reuse), `auth_roles.md` (`ml_developer`/`admin` roles + the `MlDeveloperUser` alias already exist), **`barrins_identity` scoped/deployed** (sub-decision 1 → option (b), 2026-08-29 — its `role` claim is the access gate); ADR-21 (SSO handoff) | Blocks ADR-21 phase 2 (Tamiyo Scroll login moved to Goblin Guide) |
 
@@ -196,14 +196,21 @@ promoted to `staging` by a single merge-commit PR (§18.5).
       `ansible-lint ops/my-server` clean; not yet run against the VPS.
 - [x] Private repository `Spigushe/karn-notebooks` created, `main`
       initialized with its README (2026-12-05).
-- [ ] **Notebook sync** (Agent 3): generate the deploy key on the
+- [x] **Notebook sync** (Agent 3): generate the deploy key on the
       host and add it to `karn-notebooks` with write access (user
       action on GitHub); `karn_notebooks_sync` service + hourly timer + the
       output-stripping script; `notebooks-sync` tag; sync as the first
       task of `karn_jupyter.yml`; key documented in
       `secrets/README.md` with a `*.example`.
-- [ ] DNS record `karn-jupyter.barrins-codex.org IN A 146.59.146.57`
-      (being created at the registrar, 2026-12-05).
+      *Done 2026-12-06* as the `karn_notebooks_sync` role, first role of
+      `karn_jupyter.yml`. The key is generated **on the host** and never
+      leaves it, so it has no `*.example`: `secrets/README.md` documents
+      that instead, and the first run stops with the public key to add
+      on GitHub. Script tests run in the `ops` CI job.
+- [x] DNS record `karn-jupyter.barrins-codex.org IN A 146.59.146.57`
+      (being created at the registrar, 2026-12-05). *Resolves and serves
+      the workbench behind the staging SSO, 2026-12-06* (gate moved to
+      port `8041`: `8031` was taken by a service outside the repository).
 - [ ] Docs: rewrite `integration.md` §8.8 around the handoff, API docs
       for the three `/sso` routes (§21.1), role page + roles index + nav,
       `docs/content/ops/security/` page, ADR-15 "not yet built" closed.

@@ -305,6 +305,8 @@ jobs:
         run: uvx --from ansible-core ansible-galaxy collection install -r ops/my-server/requirements.yml
       - name: Lint playbooks
         run: uvx ansible-lint ops/my-server
+      - name: Test the notebook sync script
+        run: python3 -m unittest discover -s ops/my-server/roles/karn_notebooks_sync/tests -v
 
   docs:
     needs: changes
