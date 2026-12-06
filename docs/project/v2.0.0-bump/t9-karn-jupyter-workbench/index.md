@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | **Target** | A new `ops/my-server` role + playbook, a `register_ssl` entry and nginx vhost for `karn-jupyter.barrins-codex.org`, a DNS record, and a Jupyter access secret | / |
 | **Initial date** | 2026-08-28 | Split out of T8 |
-| **Status** | 🟡 **Design settled (2026-12-05), build in progress** (identity, client, Goblin Guide, gate, ops, notebook sync and DNS done; deployed on staging 2026-12-06; docs and acceptance open) — mechanism and sub-decisions 2–6 recorded in [ADR-21](../../../content/ops/architecture/decisions.md#adr-21-goblin-guide-sso-code-handoff-session-return-for-spas); branch `proj/karn-jupyter`. Originally split out of T8 (2026-08-28) | / |
+| **Status** | 🟡 **Design settled (2026-12-05), build in progress** (identity, client, Goblin Guide, gate, ops, notebook sync, DNS and docs done; deployed on staging 2026-12-06; acceptance open) — mechanism and sub-decisions 2–6 recorded in [ADR-21](../../../content/ops/architecture/decisions.md#adr-21-goblin-guide-sso-code-handoff-session-return-for-spas); branch `proj/karn-jupyter`. Originally split out of T8 (2026-08-28) | / |
 | **Source** | [ADR-15](../../../content/ops/architecture/decisions.md#adr-15-karn-tablets-observability--job-health-and-jupyter-lab) — the Jupyter Lab half (the run-health half of ADR-15 is closed: folded into D2/F1, no new tracker/endpoint) | / |
 | **Dependency** | T6 (done via #106 — real `bs_*`/`kt_*` data to explore), T8 (done — the read-only DB credential and shared-secret patterns to reuse), `auth_roles.md` (`ml_developer`/`admin` roles + the `MlDeveloperUser` alias already exist), **`barrins_identity` scoped/deployed** (sub-decision 1 → option (b), 2026-08-29 — its `role` claim is the access gate); ADR-21 (SSO handoff) | Blocks ADR-21 phase 2 (Tamiyo Scroll login moved to Goblin Guide) |
 
@@ -211,9 +211,13 @@ promoted to `staging` by a single merge-commit PR (§18.5).
       (being created at the registrar, 2026-12-05). *Resolves and serves
       the workbench behind the staging SSO, 2026-12-06* (gate moved to
       port `8041`: `8031` was taken by a service outside the repository).
-- [ ] Docs: rewrite `integration.md` §8.8 around the handoff, API docs
+- [x] Docs: rewrite `integration.md` §8.8 around the handoff, API docs
       for the three `/sso` routes (§21.1), role page + roles index + nav,
       `docs/content/ops/security/` page, ADR-15 "not yet built" closed.
+      *Done 2026-12-06:* §4.10 (the three `/sso` routes) already shipped
+      with the identity commit; §8.8 aligned with the deployed gate;
+      `ops/security/gated-apps.md`; both role pages in the nav and the
+      roles index; ADR-15 closed by a dated note.
 - [ ] Run the acceptance plan below; attach the evidence; only then
       switch to production identity.
 

@@ -1318,6 +1318,17 @@ JupyterLab, with the `ml_developer`-and-above rule kept only in
 identity's `applications` row. The purpose/scope decision above is
 unchanged. The "not yet built" consequence stands until T9 ships.
 
+*Built 2026-12-06:* the "not yet built" consequence above is closed.
+`ops/my-server/karn_jupyter.yml` deploys the workbench
+(`roles/karn_jupyter`: `register_ssl`, nginx vhost, systemd-confined
+JupyterLab) behind its identity gate, and `roles/karn_notebooks_sync`
+pushes the notebooks every hour. Access is enforced by `barrins_identity`
+through the gate, no longer only stated. It runs on staging identity
+until T9's acceptance plan passes; see
+[Gated Applications](../security/gated-apps.md). The auth secrets are
+handled per ADR-1 and documented in `ops/my-server/secrets/README.md`, as
+the last consequence above required.
+
 ## ADR-16: Adopt Barrin's Identity as the RS256 JWKS authority
 
 **Context.** ADR-7 (2026-07-25) delayed `barrins_identity` until a second

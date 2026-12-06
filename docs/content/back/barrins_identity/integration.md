@@ -454,9 +454,11 @@ The T9 Jupyter Lab pattern — an app with no auth of its own, behind nginx
 `auth_request` and an `apps/identity_gate` instance configured with the
 app's key ([ADR-21](../../ops/architecture/decisions.md#adr-21-goblin-guide-sso-code-handoff-session-return-for-spas)):
 
-1. No valid `gate_session` cookie → the gate's `/_gate/login` stores a
-   random `state` (and the requested path) in a short-lived cookie and
-   sends the browser to Goblin Guide `/sso?app=<key>&state=…`.
+1. No valid `__Host-gate_session` cookie → nginx's `@login` hands the
+   request to the gate's `/_gate/login` (the requested path travels in
+   `X-Original-URI`), which stores a random `state` and that path in a
+   short-lived `__Host-gate_state` cookie and sends the browser to
+   Goblin Guide `/sso?app=<key>&state=…`.
 2. Goblin Guide signs the user in if needed, calls
    `POST /sso/authorize` (§4.10) and navigates to the returned
    `redirect_url`; a `403` shows a "can't open this application" screen.
@@ -466,12 +468,15 @@ app's key ([ADR-21](../../ops/architecture/decisions.md#adr-21-goblin-guide-sso-
 4. On every request nginx asks the gate's `/_gate/verify`: it verifies
    the token locally (JWKS, `type="app_session"`, `aud=<key>`) and, once
    it is older than the recheck interval, renews it through
-   `POST /sso/refresh`. `200` → forward; `401` → back to step 1;
-   `403` → deny.
+   `POST /sso/refresh`. `204` → forward (with the renewed cookie, if
+   any); `401` → back to step 1; `403` → deny; identity unreachable →
+   `503`, which nginx turns into a `500` (fails closed).
 
 The role threshold is never configured in the gate or nginx — only in
 the application's `applications` row (§4.7). No change to the protected
-app. See `docs/project/v2.0.0-bump/t9-karn-jupyter-workbench/`.
+app. See `docs/project/v2.0.0-bump/t9-karn-jupyter-workbench/`, and
+[Gated Applications](../../ops/security/gated-apps.md) for the nginx,
+process and secret boundaries around the first gated app.
 
 ---
 

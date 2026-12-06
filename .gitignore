@@ -59,6 +59,11 @@ docs/content/ops/roles/create_ssh_key/index.md
 docs/content/ops/roles/docs_site/index.md
 docs/content/ops/roles/fastapi_backend/index.md
 docs/content/ops/roles/github_token/index.md
+docs/content/ops/roles/karn_ingest_token/index.md
+docs/content/ops/roles/karn_jupyter/index.md
+docs/content/ops/roles/karn_notebooks_sync/index.md
+docs/content/ops/roles/karn_tablets/index.md
+docs/content/ops/roles/mtgjson_import_scheduler/index.md
 docs/content/ops/roles/pgadmin/index.md
 docs/content/ops/roles/postgres_backup/index.md
 docs/content/ops/roles/react_frontend/index.md
