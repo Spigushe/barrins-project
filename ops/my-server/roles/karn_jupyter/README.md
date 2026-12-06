@@ -35,7 +35,10 @@ nginx carry no role rule (acceptance case A-2.3).
   are invisible), only the state directory writable, `NoNewPrivileges`, no
   capabilities, `@system-service` system-call filter, `PrivateTmp`,
   `PrivateDevices`, Docker socket / Let's Encrypt / PostgreSQL data dirs
-  inaccessible, `MemoryMax` (default `3G`), `TasksMax=512`.
+  inaccessible, `MemoryMax` (default `3G`), `TasksMax=512`. Sockets are
+  limited to the Unix, IPv4, IPv6 and kernel-netlink families; the last
+  one is needed by ZeroMQ, which lists the network interfaces when a
+  kernel starts (without it every kernel dies at start).
 - **PostgreSQL**: a block at the top of `pg_hba.conf` lets
   `karn_jupyter_ro` reach only the database named in
   `KARN_JUPYTER_DATABASE_URL`, over `127.0.0.1`/`::1`, and rejects it
@@ -62,10 +65,12 @@ nginx carry no role rule (acceptance case A-2.3).
     leaves the running nginx untouched.
 - **Health checks** (§31.2), after the handlers have run: the gate's own
   `/_gate/health` and JupyterLab's `/api` must answer `200` within ~30 s,
-  or the deploy fails. `/_gate/health` rather than a generic `/health`, so
-  another app holding the gate's port can't pass for it (first staging
-  deploy: port `8031` was taken, the gate crash-looped, nginx answered
-  `500`, and the play still ended `failed=0`).
+  and a test `python3` kernel must still be alive 15 s after it started
+  (then it is removed), or the deploy fails. `/_gate/health` rather than
+  a generic `/health`, so another app holding the gate's port can't pass
+  for it (first staging deploy: port `8031` was taken, the gate
+  crash-looped, nginx answered `500`, and the play still ended
+  `failed=0`).
 
 Fails closed: gate or identity down → `auth_request` gets a 5xx → nginx
 answers `500`; JupyterLab is never served without a session.

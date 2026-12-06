@@ -54,7 +54,10 @@ AmbientCapabilities=
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# AF_NETLINK: ZeroMQ (kernel <-> server) lists the network interfaces with
+# getifaddrs() when a kernel starts; without it every kernel dies at
+# start ("Address family not supported by protocol", ip_resolver.cpp).
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 # The notebook sync's deploy key and clone (karn_notebooks_sync role) are
 # root 0700 already; hidden here too (acceptance case I-7).
 InaccessiblePaths=-/var/run/docker.sock -/run/docker.sock -/etc/letsencrypt -/var/lib/postgresql -/var/lib/karn_notebooks_sync

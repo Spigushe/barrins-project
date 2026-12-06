@@ -230,3 +230,52 @@
   until: karn_jupyter_lab_health.status == 200
   retries: 10
   delay: 3
+
+# JupyterLab answering is not enough: a kernel killed by the sandbox at
+# start (first staging deploy, 2026-12-06) leaves a server that serves
+# notebooks and runs nothing. Start one, check it survives, remove it.
+- name: Start a test kernel
+  no_log: true
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ karn_jupyter_config.port }}/api/kernels"
+    method: POST
+    headers:
+      Authorization: "token {{ karn_jupyter_config.token }}"
+    body_format: json
+    body:
+      name: python3
+    status_code: 201
+  register: karn_jupyter_test_kernel
+
+- name: Give a failing kernel time to exhaust its restarts
+  ansible.builtin.wait_for:
+    timeout: 15
+
+- name: Check the test kernel is still alive
+  no_log: true
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ karn_jupyter_config.port }}/api/kernels/{{ karn_jupyter_test_kernel.json.id }}"
+    headers:
+      Authorization: "token {{ karn_jupyter_config.token }}"
+    status_code: [200, 404]
+  register: karn_jupyter_test_kernel_state
+
+- name: Fail if kernels cannot run
+  ansible.builtin.assert:
+    that:
+      - karn_jupyter_test_kernel_state.status == 200
+      - karn_jupyter_test_kernel_state.json.execution_state not in ['dead', 'restarting', 'autorestarting']
+    fail_msg: >-
+      A Python kernel does not survive its start: see
+      journalctl -u karn_jupyter -n 60 (a sandbox restriction in
+      karn_jupyter.service is the first suspect).
+    quiet: true
+
+- name: Remove the test kernel
+  no_log: true
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ karn_jupyter_config.port }}/api/kernels/{{ karn_jupyter_test_kernel.json.id }}"
+    method: DELETE
+    headers:
+      Authorization: "token {{ karn_jupyter_config.token }}"
+    status_code: [204, 404]

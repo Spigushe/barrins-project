@@ -25,7 +25,10 @@ section of the docs site for details.
   the deploy instead of reporting `changed`. The first staging deploy
   (2026-12-06) hit exactly that: port `8031` was already held by a
   service outside this repository, the gate never bound, and nginx
-  answered 500; the gate moved to `8041`.
+  answered 500; the gate moved to `8041`. It also starts a test kernel
+  and fails if it does not survive: on that same deploy, every kernel
+  died at start because the unit's `RestrictAddressFamilies` lacked
+  `AF_NETLINK` (ZeroMQ lists the interfaces with `getifaddrs()`); added.
 - `roles/karn_notebooks_sync/` (T9, ADR-21 "Notebook retrieval"), first
   role of `karn_jupyter.yml`: pushes the workbench's notebooks, outputs
   and execution counts cleared, to the private repository
