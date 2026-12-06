@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | **Target** | A new `ops/my-server` role + playbook, a `register_ssl` entry and nginx vhost for `karn-jupyter.barrins-codex.org`, a DNS record, and a Jupyter access secret | / |
 | **Initial date** | 2026-08-28 | Split out of T8 |
-| **Status** | 🟡 **Design settled (2026-12-05), build not started** — mechanism and sub-decisions 2–6 recorded in [ADR-21](../../../content/ops/architecture/decisions.md#adr-21-goblin-guide-sso-code-handoff-session-return-for-spas); branch `proj/karn-jupyter`. Originally split out of T8 (2026-08-28) | / |
+| **Status** | 🟡 **Design settled (2026-12-05), build in progress** (identity, client, Goblin Guide, gate and ops done; notebook sync, DNS, docs and acceptance open) — mechanism and sub-decisions 2–6 recorded in [ADR-21](../../../content/ops/architecture/decisions.md#adr-21-goblin-guide-sso-code-handoff-session-return-for-spas); branch `proj/karn-jupyter`. Originally split out of T8 (2026-08-28) | / |
 | **Source** | [ADR-15](../../../content/ops/architecture/decisions.md#adr-15-karn-tablets-observability--job-health-and-jupyter-lab) — the Jupyter Lab half (the run-health half of ADR-15 is closed: folded into D2/F1, no new tracker/endpoint) | / |
 | **Dependency** | T6 (done via #106 — real `bs_*`/`kt_*` data to explore), T8 (done — the read-only DB credential and shared-secret patterns to reuse), `auth_roles.md` (`ml_developer`/`admin` roles + the `MlDeveloperUser` alias already exist), **`barrins_identity` scoped/deployed** (sub-decision 1 → option (b), 2026-08-29 — its `role` claim is the access gate); ADR-21 (SSO handoff) | Blocks ADR-21 phase 2 (Tamiyo Scroll login moved to Goblin Guide) |
 
@@ -128,6 +128,10 @@ Recorded in
   `apps/identity_gate`, configured by `APPLICATION_KEY`.
 - **Sub-decision 2:** separate playbook `ops/my-server/karn_jupyter.yml`.
 - **Sub-decision 3:** JupyterLab in Docker, bound to `127.0.0.1`.
+  *Superseded 2026-12-05:* no Docker image — the project ships none, every
+  app is synced from GitHub and installed with `uv`. JupyterLab runs from
+  the `uv` venv as a systemd-confined service under a dedicated user,
+  still on `127.0.0.1` (ADR-21, dated note).
 - **Sub-decision 4:** a dedicated `karn_jupyter_ro` Postgres role,
   `SELECT` on `bs_*` / `mj_*` / `kt_*`, no `CONNECT` on any other
   database.
@@ -179,11 +183,17 @@ promoted to `staging` by a single merge-commit PR (§18.5).
       `/sso/refresh`; fail-closed; `__Host-` cookies; `next` also read
       from nginx's `X-Original-URI`; `identity_gate` CI job (ruff,
       bandit, ty, pytest); 80 tests, 100 % coverage (identity mocked).
-- [ ] **ops** (Agent 3): `karn_jupyter.yml`, role `karn_jupyter`
-      (Docker JupyterLab, gate systemd unit, nginx vhost with
-      `auth_request` + `limit_req` + WebSocket), `register_ssl`, secrets
-      (`secrets/karn_jupyter/*.example`, `secrets/README.md`), the gate's
-      service account, the `karn_jupyter_ro` reminder snippet.
+- [x] **ops** (Agent 3, 2026-12-05): `karn_jupyter.yml`, role
+      `karn_jupyter` (JupyterLab as a systemd-confined service from the
+      `uv` venv — no Docker, see sub-decision 3; `pg_hba.conf` block for
+      `karn_jupyter_ro`; nginx vhost with `auth_request` + `limit_req` +
+      WebSocket + Origin check + security headers), the gate deployed by
+      `fastapi_backend` (new `fastapi_backend_run_migrations: false`),
+      `register_ssl`, secrets (`secrets/karn_jupyter/*.example`,
+      `secrets/README.md`), reminders for the gate's service account and
+      `karn_jupyter_ro`; `jupyter` dependency group (`jupyterlab`,
+      `matplotlib`) and `notebooks/` in `apps/karn_tablets`.
+      `ansible-lint ops/my-server` clean; not yet run against the VPS.
 - [x] Private repository `Spigushe/karn-notebooks` created, `main`
       initialized with its README (2026-12-05).
 - [ ] **Notebook sync** (Agent 3): generate the deploy key on the
@@ -285,7 +295,7 @@ Private window, start at `https://karn-jupyter.barrins-codex.org/`.
 | --- | --- | --- |
 | C-1 | DevTools → `gate_session`. | `HttpOnly`, `Secure`, `SameSite=Lax`, **no** `Domain` attribute, `Path=/`. |
 | C-2 | DevTools on `goblin.*` / `tamiyo.*` / `identity.*`. | `gate_session` not present. |
-| C-3 | `journalctl -u <gate unit>`, nginx access + error logs, Docker logs, after a full run. | No token, no service secret, no Jupyter token. The one-time code may appear once in the callback access-log line; check it is already consumed. |
+| C-3 | `journalctl -u karn_jupyter_gate -u karn_jupyter`, nginx access + error logs, after a full run. | No token, no service secret, no Jupyter token. The one-time code may appear once in the callback access-log line; check it is already consumed. |
 | C-4 | `git grep` for the Jupyter token, the gate's client secret and the DB password. | No match; only `*.example` placeholders. |
 
 ### D. Network exposure [P]
@@ -308,13 +318,13 @@ From a notebook as `uat-ml`:
 
 | # | Step | Expected |
 | --- | --- | --- |
-| E-1 | `!id` | Non-root user. |
-| E-2 | List `/`, look for the Docker socket, host home, identity keys, `.env` files of other apps. | Not mounted / not readable. Only the notebooks volume is writable. |
-| E-3 | Reach `127.0.0.1:8021` (identity) / other loopback services of the host. | Not reachable from the container network. |
+| E-1 | `!id` | `karn_jupyter` system user, not root, not the deploy user. |
+| E-2 | List `/home`, look for the Docker socket, identity keys, other apps' `.env` files and checkouts, `/etc/karn_jupyter`, `/opt/karn_jupyter` writes, `pip install`. | `/home` empty (`ProtectHome`), the rest not readable / not writable; `pip install` fails (read-only venv). Only `/var/lib/karn_jupyter` is writable. |
+| E-3 | `os.environ` and reachable credentials. | Only `JUPYTER_TOKEN` and `KARN_JUPYTER_DATABASE_URL`; no other app's secret. Loopback services of the host stay reachable — accepted limit of the systemd runtime (sub-decision 3, superseded 2026-12-05); record what answers. |
 | E-4 | `SELECT` on a `bs_*`, a `mj_*` and a `kt_*` table. | Rows returned. |
 | E-5 | `INSERT`, `UPDATE`, `DELETE`, `CREATE TABLE`, `TRUNCATE` on those tables. | `permission denied` each. |
 | E-6 | Connect to the identity database with the same credentials. | Refused. |
-| E-7 | Create a notebook, restart the container (`systemctl restart`), reopen. | Notebook persisted. |
+| E-7 | Create a notebook, `systemctl restart karn_jupyter`, reopen. | Notebook persisted. |
 
 ### F. Jupyter usability
 
@@ -328,7 +338,7 @@ From a notebook as `uat-ml`:
 
 | # | Step | Expected |
 | --- | --- | --- |
-| G-1 | Note the Jupyter container `StartedAt` and the gate unit `ActiveEnterTimestamp`, run `karn_tablets.yml`, compare. | Unchanged. |
+| G-1 | Note the `ActiveEnterTimestamp` of `karn_jupyter` and `karn_jupyter_gate`, run `karn_tablets.yml`, compare. | Unchanged. |
 | G-2 | Note the `karn_tablets` timer/service, `identity` and `barrins_api` unit timestamps, run `karn_jupyter.yml`, compare. | Unchanged (only the shared nginx reload, as for every `register_ssl` playbook). |
 | G-3 | Run `karn_jupyter.yml` twice in a row. | Second run reports no unexpected `changed` task. |
 
@@ -339,10 +349,10 @@ From a notebook as `uat-ml`:
 | I-1 | Create a notebook with outputs (a plot, a table), wait for the next hourly tick. | It is in `karn-notebooks` within ≤ 60 min; the pushed file has **no** outputs and every `execution_count` is `null`; the server copy still shows its outputs. |
 | I-2 | `sudo systemctl start karn_notebooks_sync.service`. | Pushed immediately; unit exits 0. |
 | I-3 | `ansible-playbook karn_jupyter.yml --tags notebooks-sync`. | Same as I-2; no other task runs. |
-| I-4 | Full `karn_jupyter.yml` run after editing a notebook. | The sync commit is pushed **before** the container is touched (task order + commit time earlier than the container `StartedAt`). |
+| I-4 | Full `karn_jupyter.yml` run after editing a notebook. | The sync commit is pushed **before** JupyterLab is touched (task order + commit time earlier than `karn_jupyter`'s `ActiveEnterTimestamp` when it restarted). |
 | I-5 | Run the sync twice with no change. | No new commit. |
 | I-6 | Put a `.csv` and an `.ipynb_checkpoints/` folder in the notebooks directory. | Neither is pushed. |
-| I-7 | From a notebook: look for the deploy key / the sync checkout. | Not reachable from the container. |
+| I-7 | From a notebook: look for the deploy key / the sync checkout. | Not readable by the `karn_jupyter` user. |
 | I-8 | Make the push fail (e.g. revoke the deploy key temporarily). | Unit fails, error visible in `journalctl`; the server notebooks are untouched. Restore the key afterwards. |
 | I-9 | Delete a notebook on the server, next sync. | The deletion is committed (the history still holds it). |
 

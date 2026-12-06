@@ -1997,6 +1997,23 @@ so Jupyter stays locked even if reached without the gate. The gate's
 service account (scope `identity:sso:exchange:karn_jupyter`) is created
 through identity's existing service-account admin route.
 
+Superseded 2026-12-05 (runtime shape, user decision while building the
+role): JupyterLab does **not** run in Docker. The project ships no
+Docker image; every app is synced from GitHub by its playbook and
+installed with `uv`. `karn_jupyter` therefore exports `apps/karn_tablets`
+and `libs/dc_calendar` from the gate's checkout (same commit, no `.git`)
+into `/opt/karn_jupyter`, installs `uv sync --group jupyter` there
+(root-owned, read-only for the service) and runs `jupyter lab` as a
+`karn_jupyter.service` systemd unit on `127.0.0.1:8888`, under a
+dedicated system user, confined by systemd (`ProtectSystem=strict`,
+`ProtectHome=yes`, only `/var/lib/karn_jupyter` writable, no
+capabilities). Working notebooks live in
+`/var/lib/karn_jupyter/notebooks` instead of a bind-mounted directory.
+Postgres is reached over `127.0.0.1`, with a `pg_hba.conf` block limiting
+`karn_jupyter_ro` to its one database. Accepted consequence: notebooks
+can reach the host's other loopback services (they hold no credential
+for them). See `ops/my-server/roles/karn_jupyter/README.md`.
+
 *Notebook retrieval (decided 2026-12-05):*
 
 - Working notebooks live in a **host directory bind-mounted** into the

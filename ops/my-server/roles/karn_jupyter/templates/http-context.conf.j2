@@ -1,0 +1,21 @@
+# Managed by Ansible (karn_jupyter role). http context (conf.d): names are
+# global to nginx, hence the karn_jupyter_ prefix everywhere.
+
+# The gate's routes are reachable without a session (§23.4).
+limit_req_zone $binary_remote_addr zone=karn_jupyter_gate:10m rate=10r/s;
+
+# WebSocket upgrade for Jupyter kernels and terminals.
+map $http_upgrade $karn_jupyter_connection_upgrade {
+  default upgrade;
+  ""      close;
+}
+
+# Requests a browser sends with an Origin (every POST/PUT/DELETE, every
+# WebSocket) must come from this site. nginx injects Jupyter's token, which
+# turns Jupyter's own XSRF check off; this, with the gate cookie's
+# SameSite=Lax, is what stops cross-site requests.
+map $http_origin $karn_jupyter_cross_origin {
+  default 1;
+  ""      0;
+  "https://{{ karn_jupyter_config.server_name }}" 0;
+}

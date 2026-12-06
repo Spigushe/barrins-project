@@ -48,6 +48,15 @@ secrets/
     production_ingest_token.txt.example  # shared by barrins_api.yml AND
     production_ingest_token.txt          # karn_tablets.yml — one value
                                           # per environment, not per app
+  karn_jupyter/
+    gate.staging.env.example     # the identity gate's .env: which identity
+    gate.staging.env             # and Goblin Guide it trusts + its service
+    gate.production.env.example  # account. deploy_env picks one (default
+    gate.production.env          # staging — see karn_jupyter.yml)
+    jupyter_token.txt.example    # Jupyter's own token, injected by nginx
+    jupyter_token.txt
+    notebooks.env.example        # KARN_JUPYTER_DATABASE_URL (read-only
+    notebooks.env                # karn_jupyter_ro role) for the notebooks
   postgresql_pgadmin/
     admin_password.txt.example  # plaintext template, committed
     admin_password.txt          # real value, git-ignored, local-only
@@ -168,6 +177,31 @@ playbook — `secrets/karn_tablets/{staging,production}.env.example` and
 `karn_tablets.yml`'s post-run reminder both carry the exact
 `CREATE ROLE karn_tablets_ro … GRANT SELECT …` snippet. Use a different
 password per environment.
+
+The Karn Jupyter workbench (`karn_jupyter.yml`, T9) needs three files
+under `secrets/karn_jupyter/`; the playbook fails fast if the last two are
+missing:
+
+```bash
+cp secrets/karn_jupyter/gate.staging.env.example secrets/karn_jupyter/gate.staging.env
+cp secrets/karn_jupyter/gate.production.env.example secrets/karn_jupyter/gate.production.env
+openssl rand -hex 32 | tr -d '\n' > secrets/karn_jupyter/jupyter_token.txt
+cp secrets/karn_jupyter/notebooks.env.example secrets/karn_jupyter/notebooks.env
+```
+
+- `gate.<env>.env` — the identity gate's settings. `SERVICE_CLIENT_ID` /
+  `SERVICE_CLIENT_SECRET` belong to a service account created **on that
+  identity** with the single scope `identity:sso:exchange:karn_jupyter`
+  (identity's service-account admin route); staging and production each
+  have their own.
+- `jupyter_token.txt` — Jupyter's own token (≥ 32 characters). nginx
+  injects it on every request that passed the gate, so JupyterLab stays
+  locked to anything on the host that bypasses nginx. Never handed to
+  anyone.
+- `notebooks.env` — `KARN_JUPYTER_DATABASE_URL` for the read-only
+  `karn_jupyter_ro` role on `127.0.0.1`. The role is created by hand, like
+  `karn_tablets_ro`; the `.example` carries the SQL, which grants `SELECT`
+  on `bs_*`/`mj_*`/`kt_*` only.
 
 ## Safety
 

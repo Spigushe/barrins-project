@@ -61,6 +61,7 @@ publicly.
 | `fastapi_backend_server_name` | yes | — | Used to build the app root path (`/home/<username>/projects/<fastapi_backend_server_name>`) and, unless `fastapi_backend_app_name` is set, the service name. Usually the API's domain. |
 | `fastapi_backend_port` | yes | — | Local port `uvicorn` binds to. Pick one not already in use (see the root README for a per-app port ledger). |
 | `fastapi_backend_entrypoint` | yes | — | `module:app` uvicorn target, e.g. `my_api.main:app`. |
+| `fastapi_backend_run_migrations` | no | `true` | Run `uv run alembic upgrade head` on deploy. Set `false` for an app with no database of its own (`apps/identity_gate`, see `karn_jupyter.yml`). |
 | `fastapi_backend_app_name` | no | `fastapi_backend_server_name` | systemd service name; also used as `WorkingDirectory` label. |
 | `fastapi_backend_use_release_tag` | no | `false` | `true` deploys a GitHub release tag instead of a branch — the production convention (see "Release-tag deploys" in the root README). |
 | `fastapi_backend_release_tag` | no | unset (auto-resolve latest) | Pins a specific tag instead of "whatever's latest" — how you roll back: pass a previous tag. Only used when `fastapi_backend_use_release_tag: true`. |

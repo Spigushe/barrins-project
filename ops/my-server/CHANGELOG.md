@@ -7,6 +7,23 @@ section of the docs site for details.
 
 ### Added
 
+- `ops/my-server/karn_jupyter.yml` + a new `roles/karn_jupyter/` role
+  (T9, ADR-21): JupyterLab over Karn Tablets' data at
+  `karn-jupyter.barrins-codex.org`, behind an `apps/identity_gate`
+  instance (unit `karn_jupyter_gate`, deployed by `fastapi_backend`).
+  JupyterLab runs from the `uv` venv of `apps/karn_tablets`
+  (`--group jupyter`) as a systemd-confined service under a dedicated
+  `karn_jupyter` user, on `127.0.0.1` — no Docker image. nginx vhost with
+  `auth_request`, `limit_req` on the gate routes, WebSocket, an Origin
+  check, security headers and Jupyter's token injected; a `pg_hba.conf`
+  block limits `karn_jupyter_ro` to its one database over localhost.
+  Secrets under `secrets/karn_jupyter/` (`*.example` committed).
+  `deploy_env` (default `staging`) picks the identity the gate trusts.
+  `ansible-lint` clean; not yet deployed to the real VPS.
+- `fastapi_backend_run_migrations` (default `true`) on the
+  `fastapi_backend` role: `false` skips `alembic upgrade head` for an app
+  with no database (the identity gate).
+
 - `ops/my-server/scripts/replay_scripture_sweep.sh`: replays Barrin's
   Scripture's sweep (archive to `POST /internal/scripture/ingest`) over
   the last `DAYS` days from any host with git + uv, typically the VPS.
