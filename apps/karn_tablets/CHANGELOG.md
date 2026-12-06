@@ -3,6 +3,15 @@
 Format: Keep a Changelog + Semantic Versioning — see the Changelog
 section of the docs site for details.
 
+## [Unreleased]
+
+### Added
+
+- `jupyter` dependency group (`jupyterlab`, `matplotlib`) and a
+  `notebooks/` directory for curated notebooks (T9, ADR-21). The
+  pipeline's runtime dependencies are unchanged; the Karn Jupyter
+  workbench installs `--group jupyter` on top of them.
+
 ## [2.0.0] "Morningtide" - 2026-09-06
 
 ### Added
