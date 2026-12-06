@@ -17,6 +17,11 @@ section of the docs site for details.
   `read_sql`). SQLAlchemy 2.1 maps a bare `postgresql://` URL to
   psycopg 3, which only psycopg2 was installed for (T9 acceptance,
   observation O4). The pipeline keeps psycopg2 and its own driver pin.
+- `notebooks/DEMO/DEMO_01_EN.ipynb`: a guided demo of the Karn Jupyter
+  workbench (the rules of the place, a first query and chart, the project
+  packages as modules), then the clustering pipeline step by step on a
+  real window. Read-only; pushes nothing (T9). French copy:
+  `notebooks/DEMO/DEMO_01_FR.ipynb`.
 
 ### Changed
 

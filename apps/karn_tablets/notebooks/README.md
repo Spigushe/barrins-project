@@ -9,6 +9,15 @@ uv sync --group jupyter
 uv run jupyter lab
 ```
 
+Curated notebooks so far:
+
+- [`DEMO/DEMO_01_EN.ipynb`](DEMO/DEMO_01_EN.ipynb): a guided demo of the
+  workbench, then of the clustering pipeline step by step.
+  [`DEMO/DEMO_01_FR.ipynb`](DEMO/DEMO_01_FR.ipynb) is the same demo, in
+  French. On the workbench they live at the same paths (`DEMO/` at the
+  root): to update them, upload the new version there (JupyterLab's upload
+  button) over the old one. They only read.
+
 Work in progress does not belong here. On the Karn Jupyter workbench
 (`karn-jupyter.barrins-codex.org`) it lives in the server's notebooks
 directory and is pushed every hour, outputs stripped, to the private
