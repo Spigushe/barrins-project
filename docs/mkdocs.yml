@@ -37,6 +37,8 @@ nav:
                 - Integration Contract: back/barrins_identity/integration.md
                 - Service Accounts: back/barrins_identity/service-accounts.md
                 - Test Plan: back/barrins_identity/tests.md
+          - Identity Gate:
+                - Home: back/identity_gate/index.md
     - Frontend:
           - Home: front/index.md
           - Tamiyo Scroll:
@@ -109,6 +111,7 @@ nav:
           - Incidents:
                 - Home: ops/incidents/index.md
                 - PostgreSQL disk full: ops/incidents/2026-08-15-postgres-disk-full.md
+                - Scripture sweep filled the disk: ops/incidents/2026-09-06-postgres-disk-full-scripture-sweep.md
           - Deployment Strategy: ops/deployment_strategy.md
           - Roadmap: ops/roadmap.md
           - Releases:

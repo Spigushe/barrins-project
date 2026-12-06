@@ -16,7 +16,12 @@ section of the docs site for details.
   their READMEs) in the nav and the roles index. `.gitignore` now also
   lists the generated pages of `karn_ingest_token`, `karn_tablets` and
   `mtgjson_import_scheduler`, which were missing.
-- `docs/cspell.json`: `netlink`.
+- `back/identity_gate/` page (generated from `apps/identity_gate/README.md`,
+  with a `_links.md`), in the nav and the backend index.
+- Nav entry for the existing
+  `ops/incidents/2026-09-06-postgres-disk-full-scripture-sweep.md`, which
+  the incidents index already linked but the nav did not.
+- `docs/cspell.json`: `netlink`, `asgi`, `nodelay`, `nosniff`.
 
 ### Changed
 

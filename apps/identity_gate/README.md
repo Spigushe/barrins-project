@@ -70,7 +70,7 @@ There is no OpenAPI/docs endpoint: nothing here is a public API.
 
 ## Configuration
 
-Environment variables (or a `.env` file); see [`.env.example`](.env.example).
+Environment variables (or a `.env` file); see `apps/identity_gate/.env.example`.
 
 | Variable | Required | Meaning |
 | --- | --- | --- |
