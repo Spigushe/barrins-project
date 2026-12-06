@@ -13,8 +13,15 @@ import os
 def database_url() -> str | None:
     """Read-only Postgres credential scoped to bs_*/mj_cards only -- Karn
     Tablets never writes to barrins_api's schema (T6, ADR-13).
+
+    Falls back to `KARN_JUPYTER_DATABASE_URL`, the Karn Jupyter workbench's
+    own read-only credential (`karn_jupyter_ro`, T9), so the package's
+    helpers work from a notebook as they are. The scheduled job always sets
+    `KARN_TABLETS_DATABASE_URL_RO`, which wins when both are set.
     """
-    return os.environ.get("KARN_TABLETS_DATABASE_URL_RO")
+    return os.environ.get("KARN_TABLETS_DATABASE_URL_RO") or os.environ.get(
+        "KARN_JUPYTER_DATABASE_URL"
+    )
 
 
 def barrins_api_url() -> str | None:

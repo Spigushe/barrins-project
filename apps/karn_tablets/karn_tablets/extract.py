@@ -57,7 +57,8 @@ def _engine() -> Engine:
     url = database_url()
     if not url:
         raise RuntimeError(
-            "KARN_TABLETS_DATABASE_URL_RO is not set -- Karn Tablets needs a "
+            "KARN_TABLETS_DATABASE_URL_RO is not set (nor, on the Karn Jupyter "
+            "workbench, KARN_JUPYTER_DATABASE_URL) -- Karn Tablets needs a "
             "read-only credential scoped to bs_*/mj_cards to extract anything."
         )
     return create_engine(_with_sync_driver(url), pool_pre_ping=True)

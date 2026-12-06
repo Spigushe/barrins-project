@@ -17,4 +17,28 @@ notebook here by hand once it is worth keeping.
 
 Notebooks read the database through `KARN_JUPYTER_DATABASE_URL`, a
 read-only role limited to `bs_*` / `mj_*` / `kt_*`. They never write to
-`barrins_api`'s schema.
+`barrins_api`'s schema. The `jupyter` group ships psycopg 3, the driver
+SQLAlchemy 2.1 picks for that bare `postgresql://` URL, so it opens as it
+is:
+
+```python
+import os
+
+import pandas as pd
+import sqlalchemy as sa
+
+engine = sa.create_engine(os.environ["KARN_JUPYTER_DATABASE_URL"])
+decks = pd.read_sql("select * from bs_decks limit 10", engine)
+```
+
+`karn_tablets` and `dc_calendar` are installed in the same environment,
+so their functions import as modules. `karn_tablets`' database helpers
+fall back to `KARN_JUPYTER_DATABASE_URL` when `KARN_TABLETS_DATABASE_URL_RO`
+is not set, which is the case on the workbench:
+
+```python
+from dc_calendar.windowing import rolling_30d_window
+from karn_tablets.extract import read_sql
+
+cards = read_sql("select name from mj_cards limit 10")
+```
