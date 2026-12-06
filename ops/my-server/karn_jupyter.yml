@@ -33,7 +33,9 @@
     # karn_jupyter_gate_port and karn_jupyter_checkout are also read by the
     # karn_jupyter role as play vars (passing them as role params under the
     # same name would be a recursive template).
-    karn_jupyter_gate_port: 8031
+    # 8041: 8031/8531 are already taken on the host by a service outside
+    # this repository (check `ss -ltnp` before picking a new port).
+    karn_jupyter_gate_port: 8041
     # The monorepo checkout fastapi_backend makes for the gate; the
     # karn_jupyter role exports Jupyter's code from the same commit.
     karn_jupyter_checkout: "/home/{{ username }}/projects/{{ karn_jupyter_domain }}"

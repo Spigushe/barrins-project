@@ -200,3 +200,33 @@
     dest: "/etc/nginx/sites-enabled/{{ karn_jupyter_config.server_name }}.https.conf"
     mode: "0644"
   notify: Reload nginx
+
+# --- Health (§31.2) -----------------------------------------------------------
+# A unit that crash-loops after "Restart the service" still reports changed,
+# not failed: check that both services actually answer before calling the
+# deploy a success. Handlers run first so JupyterLab is checked after its
+# restart.
+
+- name: Apply pending restarts and reloads before the health checks
+  ansible.builtin.meta: flush_handlers
+
+- name: Check the identity gate answers on its own route
+  # /_gate/health, not /health: a 200 from whatever else holds the port
+  # (the 2026-12-06 incident: another app on 8031) must not pass.
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ karn_jupyter_config.gate_port }}/_gate/health"
+    status_code: 200
+  register: karn_jupyter_gate_health
+  until: karn_jupyter_gate_health.status == 200
+  retries: 10
+  delay: 3
+
+- name: Check JupyterLab answers
+  # /api is unauthenticated and returns Jupyter's version.
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ karn_jupyter_config.port }}/api"
+    status_code: 200
+  register: karn_jupyter_lab_health
+  until: karn_jupyter_lab_health.status == 200
+  retries: 10
+  delay: 3

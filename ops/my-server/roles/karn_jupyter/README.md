@@ -60,6 +60,12 @@ nginx carry no role rule (acceptance case A-2.3).
     its `add_header Set-Cookie` drops inherited headers (case D-7).
   - `nginx -t` runs before every reload (handler); a broken template
     leaves the running nginx untouched.
+- **Health checks** (§31.2), after the handlers have run: the gate's own
+  `/_gate/health` and JupyterLab's `/api` must answer `200` within ~30 s,
+  or the deploy fails. `/_gate/health` rather than a generic `/health`, so
+  another app holding the gate's port can't pass for it (first staging
+  deploy: port `8031` was taken, the gate crash-looped, nginx answered
+  `500`, and the play still ended `failed=0`).
 
 Fails closed: gate or identity down → `auth_request` gets a 5xx → nginx
 answers `500`; JupyterLab is never served without a session.

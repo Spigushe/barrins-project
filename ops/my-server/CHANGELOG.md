@@ -10,7 +10,8 @@ section of the docs site for details.
 - `ops/my-server/karn_jupyter.yml` + a new `roles/karn_jupyter/` role
   (T9, ADR-21): JupyterLab over Karn Tablets' data at
   `karn-jupyter.barrins-codex.org`, behind an `apps/identity_gate`
-  instance (unit `karn_jupyter_gate`, deployed by `fastapi_backend`).
+  instance (unit `karn_jupyter_gate` on `127.0.0.1:8041`, deployed by
+  `fastapi_backend`).
   JupyterLab runs from the `uv` venv of `apps/karn_tablets`
   (`--group jupyter`) as a systemd-confined service under a dedicated
   `karn_jupyter` user, on `127.0.0.1` — no Docker image. nginx vhost with
@@ -19,7 +20,12 @@ section of the docs site for details.
   block limits `karn_jupyter_ro` to its one database over localhost.
   Secrets under `secrets/karn_jupyter/` (`*.example` committed).
   `deploy_env` (default `staging`) picks the identity the gate trusts.
-  `ansible-lint` clean; not yet deployed to the real VPS.
+  The role ends with health checks: the gate's own `/_gate/health` and
+  JupyterLab's `/api` must answer 200, so a unit that crash-loops fails
+  the deploy instead of reporting `changed`. The first staging deploy
+  (2026-12-06) hit exactly that: port `8031` was already held by a
+  service outside this repository, the gate never bound, and nginx
+  answered 500; the gate moved to `8041`.
 - `fastapi_backend_run_migrations` (default `true`) on the
   `fastapi_backend` role: `false` skips `alembic upgrade head` for an app
   with no database (the identity gate).
