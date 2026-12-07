@@ -282,8 +282,10 @@ jobs:
         uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
+      # The jupyter group lets ty resolve the notebooks' imports
+      # (matplotlib) under notebooks/, which ty checks with the package.
       - name: Install deps
-        run: uv sync --all-extras --dev
+        run: uv sync --all-extras --dev --group jupyter
       - name: Lint (ruff)
         run: |
           uv run ruff check .
