@@ -1,0 +1,68 @@
+# Managed by Ansible (karn_jupyter role).
+[Unit]
+Description=Karn Jupyter workbench (JupyterLab behind the identity gate)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ karn_jupyter_config.user }}
+Group={{ karn_jupyter_config.user }}
+EnvironmentFile={{ karn_jupyter_config.config_dir }}/jupyter.env
+Environment=HOME={{ karn_jupyter_config.state_dir }}
+Environment=JUPYTER_RUNTIME_DIR=/run/karn_jupyter
+WorkingDirectory={{ karn_jupyter_config.notebooks_dir }}
+ExecStart={{ karn_jupyter_config.project_dir }}/.venv/bin/jupyter lab \
+  --no-browser \
+  --ServerApp.ip=127.0.0.1 \
+  --ServerApp.port={{ karn_jupyter_config.port }} \
+  --ServerApp.port_retries=0 \
+  --ServerApp.root_dir={{ karn_jupyter_config.notebooks_dir }} \
+  --ServerApp.allow_remote_access=True \
+  --ServerApp.trust_xheaders=True \
+  --LabApp.check_for_updates_class=jupyterlab.NeverCheckForUpdate \
+  --LabApp.extension_manager=readonly
+Restart=on-failure
+RestartSec=5
+
+StateDirectory=karn_jupyter
+StateDirectoryMode=0700
+RuntimeDirectory=karn_jupyter
+RuntimeDirectoryMode=0700
+UMask=0077
+
+# Sandbox: read-only system, no /home (other apps' checkouts and .env files,
+# the GitHub token in their .git/config), writable state directory only.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# AF_NETLINK: ZeroMQ (kernel <-> server) lists the network interfaces with
+# getifaddrs() when a kernel starts; without it every kernel dies at
+# start ("Address family not supported by protocol", ip_resolver.cpp).
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# The notebook sync's deploy key and clone (karn_notebooks_sync role) are
+# root 0700 already; hidden here too (acceptance case I-7).
+InaccessiblePaths=-/var/run/docker.sock -/run/docker.sock -/etc/letsencrypt -/var/lib/postgresql -/var/lib/karn_notebooks_sync
+MemoryMax={{ karn_jupyter_config.memory_max }}
+TasksMax=512
+
+[Install]
+WantedBy=multi-user.target

@@ -3,6 +3,37 @@
 Format: Keep a Changelog + Semantic Versioning — see the Changelog
 section of the docs site for details.
 
+## [Unreleased]
+
+### Added
+
+- `ops/security/gated-apps.md` (T9, ADR-21): the boundaries around an
+  application with no auth of its own behind the identity gate — who may
+  enter (identity's `applications` row only), request path, nginx
+  controls, process confinement, secrets, notebook backup, deploy-time
+  checks. Linked from the security index and the nav.
+- Role pages for `karn_jupyter` and `karn_notebooks_sync` (generated from
+  their READMEs) in the nav and the roles index. `.gitignore` now also
+  lists the generated pages of `karn_ingest_token`, `karn_tablets` and
+  `mtgjson_import_scheduler`, which were missing.
+- `back/identity_gate/` page (generated from `apps/identity_gate/README.md`,
+  with a `_links.md`), in the nav and the backend index.
+- Nav entry for the existing
+  `ops/incidents/2026-09-06-postgres-disk-full-scripture-sweep.md`, which
+  the incidents index already linked but the nav did not.
+- `docs/cspell.json`: `netlink`, `asgi`, `nodelay`, `nosniff`.
+
+### Changed
+
+- `back/barrins_identity/integration.md` §8.8: matches the deployed gate
+  (`__Host-` cookie names, nginx `@login` with `X-Original-URI`,
+  `/_gate/verify` answers `204`, fails closed with `500`).
+- `ops/security/index.md`: the `karn_jupyter` vhost is the one exception
+  to "security headers not yet templated" (F4 stays open for the rest);
+  gated applications are protected at the infrastructure layer.
+- ADR-15: dated note closing its "not yet built" consequence (T9 built,
+  2026-12-06).
+
 ## [2.0.0] "Morningtide" - 2026-09-06
 
 ### Added

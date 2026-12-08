@@ -15,6 +15,8 @@ import {
   serviceAccountListSchema,
   type SignupResponse,
   signupResponseSchema,
+  type SsoAuthorizeResponse,
+  ssoAuthorizeResponseSchema,
   type TokenPair,
   tokenPairSchema,
 } from './schemas'
@@ -163,6 +165,14 @@ export interface IdentityClient {
    * `204`; `404` (unknown `client_id`) → `IdentityError`.
    */
   revokeServiceAccount: (clientId: string) => Promise<void>
+  /**
+   * `POST /api/v1/sso/authorize` — Goblin Guide SSO handoff (ADR-21). Asks
+   * identity for a single-use code for `applicationKey` and returns the
+   * redirect to that application's registered callback. Requires a session.
+   * `403` (role below the app's `min_role`) and `404` (unknown app, or one
+   * not available through SSO) → `IdentityError`.
+   */
+  ssoAuthorize: (applicationKey: string, state: string) => Promise<SsoAuthorizeResponse>
 }
 
 export interface IdentityClientOptions {
@@ -454,6 +464,20 @@ export function createIdentityClient(options: IdentityClientOptions): IdentityCl
     }
   }
 
+  async function ssoAuthorize(
+    applicationKey: string,
+    state: string,
+  ): Promise<SsoAuthorizeResponse> {
+    const response = await authedJson('/api/v1/sso/authorize', 'POST', {
+      application_key: applicationKey,
+      state,
+    })
+    if (!response.ok) {
+      throw new IdentityError(response.status, await readDetail(response))
+    }
+    return ssoAuthorizeResponseSchema.parse(await response.json())
+  }
+
   return {
     login,
     refresh,
@@ -472,5 +496,6 @@ export function createIdentityClient(options: IdentityClientOptions): IdentityCl
     listServiceAccounts,
     createServiceAccount,
     revokeServiceAccount,
+    ssoAuthorize,
   }
 }

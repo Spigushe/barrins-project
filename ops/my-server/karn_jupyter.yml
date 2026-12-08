@@ -1,0 +1,164 @@
+---
+# Dedicated playbook for the Karn Jupyter workbench (T9, ADR-21):
+# JupyterLab over Karn Tablets' data at karn-jupyter.barrins-codex.org,
+# behind an apps/identity_gate instance doing the Goblin Guide SSO handoff.
+# Who may open it is decided by identity alone (its `applications` row
+# `karn_jupyter`); nothing here repeats that rule.
+#
+# Constitution §26.1: touches nothing belonging to karn_tablets.yml,
+# barrins_identity.yml or barrins_api.yml. It only points the gate at an
+# identity that playbook already runs, and adds a pg_hba block for its own
+# read-only database role. The only shared effects are an nginx reload and
+# a PostgreSQL reload when that block changes.
+#
+# One instance (sub-decision 6). deploy_env picks which identity the gate
+# trusts and which code it runs:
+#   staging (default)  -> staging branch, identity-staging / Goblin Guide
+#                         staging (secrets/karn_jupyter/gate.staging.env)
+#   production         -> latest GitHub release tag (§25/§27), production
+#                         identity (secrets/karn_jupyter/gate.production.env)
+#   ansible-playbook karn_jupyter.yml
+#   ansible-playbook karn_jupyter.yml -e deploy_env=production
+# Acceptance from the feature branch, before it reaches staging:
+#   ansible-playbook karn_jupyter.yml -e karn_jupyter_git_branch=proj/karn-jupyter
+# Push the notebooks to Spigushe/karn-notebooks now, and nothing else:
+#   ansible-playbook karn_jupyter.yml --tags notebooks-sync
+- name: Deploy the Karn Jupyter workbench and its identity gate
+  hosts: spigushe
+  become: true
+  gather_facts: false
+  vars:
+    username: spigushe
+    deploy_env: staging
+    karn_jupyter_git_branch: "{{ 'staging' if deploy_env == 'staging' else 'main' }}"
+    karn_jupyter_domain: karn-jupyter.barrins-codex.org
+    # karn_jupyter_gate_port and karn_jupyter_checkout are also read by the
+    # karn_jupyter role as play vars (passing them as role params under the
+    # same name would be a recursive template).
+    # 8041: 8031/8531 are already taken on the host by a service outside
+    # this repository (check `ss -ltnp` before picking a new port).
+    karn_jupyter_gate_port: 8041
+    # The monorepo checkout fastapi_backend makes for the gate; the
+    # karn_jupyter role exports Jupyter's code from the same commit.
+    karn_jupyter_checkout: "/home/{{ username }}/projects/{{ karn_jupyter_domain }}"
+    # Local, git-ignored secrets — see secrets/README.md.
+    karn_jupyter_gate_env_file: "{{ playbook_dir }}/secrets/karn_jupyter/gate.{{ deploy_env }}.env"
+    karn_jupyter_token_file: "{{ playbook_dir }}/secrets/karn_jupyter/jupyter_token.txt"
+    karn_jupyter_notebooks_env_file: "{{ playbook_dir }}/secrets/karn_jupyter/notebooks.env"
+
+  pre_tasks:
+    - name: Check the local Jupyter secrets exist
+      delegate_to: localhost
+      become: false
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ karn_jupyter_token_file }}"
+        - "{{ karn_jupyter_notebooks_env_file }}"
+      register: karn_jupyter_secret_stats
+      tags: [karn_jupyter, deploy]
+
+    - name: Fail fast if one is missing
+      ansible.builtin.fail:
+        msg: >-
+          {{ item.item }} does not exist. See secrets/README.md
+          (secrets/karn_jupyter/) to create it.
+      when: not item.stat.exists
+      loop: "{{ karn_jupyter_secret_stats.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      tags: [karn_jupyter, deploy]
+
+    - name: Read the local Jupyter secrets
+      become: false
+      no_log: true
+      ansible.builtin.set_fact:
+        karn_jupyter_token_value: "{{ lookup('ansible.builtin.file', karn_jupyter_token_file) | trim }}"
+        karn_jupyter_notebooks_env_value: "{{ lookup('ansible.builtin.file', karn_jupyter_notebooks_env_file) | trim }}"
+      tags: [karn_jupyter, deploy]
+
+    - name: Extract the notebooks' database URL
+      no_log: true
+      ansible.builtin.set_fact:
+        karn_jupyter_database_url: >-
+          {{ karn_jupyter_notebooks_env_value
+          | regex_search('(?m)^KARN_JUPYTER_DATABASE_URL=(\S+)', '\1') | default([''], true) | first }}
+      tags: [karn_jupyter, deploy]
+
+    - name: Check the token and the database URL
+      ansible.builtin.assert:
+        that:
+          - karn_jupyter_token_value | length >= 32
+          - (karn_jupyter_database_url | urlsplit('username')) == 'karn_jupyter_ro'
+          - (karn_jupyter_database_url | urlsplit('hostname')) in ['127.0.0.1', 'localhost']
+          - (karn_jupyter_database_url | urlsplit('path')) | length > 1
+        fail_msg: >-
+          jupyter_token.txt must hold at least 32 characters, and
+          notebooks.env a KARN_JUPYTER_DATABASE_URL for the karn_jupyter_ro
+          role on 127.0.0.1 with a database name — see
+          secrets/karn_jupyter/notebooks.env.example.
+        quiet: true
+      tags: [karn_jupyter, deploy]
+
+  roles:
+    # First, before anything is deployed or restarted: push the notebooks
+    # (outputs stripped) to their repository, so every redeploy or version
+    # bump is preceded by a backup (acceptance case I-4). A failed push
+    # stops the play.
+    - role: karn_notebooks_sync
+      tags: [karn_jupyter, deploy, notebooks-sync]
+
+    - role: github_token
+      tags: [karn_jupyter, deploy]
+
+    - role: register_ssl
+      tags: [karn_jupyter, certs]
+      register_ssl_server_name: "{{ karn_jupyter_domain }}"
+      register_ssl_contact_name: martin.cuchet@gmail.com
+
+    # The gate: apps/identity_gate from the monorepo, systemd unit
+    # karn_jupyter_gate on 127.0.0.1. It has no database.
+    - role: fastapi_backend
+      tags: [karn_jupyter, deploy]
+      fastapi_backend_repo: Spigushe/barrins-project
+      fastapi_backend_repo_subdir: apps/identity_gate
+      fastapi_backend_server_name: "{{ karn_jupyter_domain }}"
+      fastapi_backend_app_name: karn_jupyter_gate
+      fastapi_backend_port: "{{ karn_jupyter_gate_port }}"
+      fastapi_backend_use_release_tag: "{{ deploy_env == 'production' }}"
+      fastapi_backend_git_branch: "{{ karn_jupyter_git_branch }}"
+      fastapi_backend_entrypoint: "app.asgi:app"
+      fastapi_backend_env_file: "{{ karn_jupyter_gate_env_file }}"
+      fastapi_backend_run_migrations: false
+
+    - role: karn_jupyter
+      tags: [karn_jupyter, deploy]
+      karn_jupyter_server_name: "{{ karn_jupyter_domain }}"
+      karn_jupyter_token: "{{ karn_jupyter_token_value }}"
+      karn_jupyter_notebooks_env: "{{ karn_jupyter_notebooks_env_value }}"
+      karn_jupyter_database: "{{ (karn_jupyter_database_url | urlsplit('path'))[1:] }}"
+
+  post_tasks:
+    - name: Reminder — the notebooks' read-only database role is created by hand
+      ansible.builtin.debug:
+        msg:
+          - "Like karn_tablets_ro, the karn_jupyter_ro role is not created by"
+          - "this playbook. SSH in and run, as the postgres user, against the"
+          - "database named in KARN_JUPYTER_DATABASE_URL:"
+          - "CREATE ROLE karn_jupyter_ro LOGIN PASSWORD '<pw>';"
+          - "GRANT CONNECT ON DATABASE <db> TO karn_jupyter_ro;"
+          - "GRANT USAGE ON SCHEMA public TO karn_jupyter_ro;"
+          - "then the bs_/mj_/kt_ grant block from"
+          - "secrets/karn_jupyter/notebooks.env.example. Re-run that block"
+          - "after any migration that adds a bs_/mj_/kt_ table."
+      tags: [karn_jupyter, deploy]
+
+    - name: Reminder — which identity the gate trusts
+      ansible.builtin.debug:
+        msg:
+          - "deploy_env={{ deploy_env }}: the gate uses {{ karn_jupyter_gate_env_file }}"
+          - "(IDENTITY_SERVICE_URL, GOBLIN_GUIDE_URL, and the service account"
+          - "holding identity:sso:exchange:karn_jupyter on THAT identity)."
+          - "Run the T9 acceptance plan on staging before switching with"
+          - "-e deploy_env=production."
+      tags: [karn_jupyter, deploy]

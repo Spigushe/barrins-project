@@ -3,6 +3,33 @@
 Format: Keep a Changelog + Semantic Versioning — see the Changelog
 section of the docs site for details.
 
+## [Unreleased]
+
+### Added
+
+- `jupyter` dependency group (`jupyterlab`, `matplotlib`) and a
+  `notebooks/` directory for curated notebooks (T9, ADR-21). The
+  pipeline's runtime dependencies are unchanged; the Karn Jupyter
+  workbench installs `--group jupyter` on top of them.
+- `psycopg[binary]` (psycopg 3) in the `jupyter` group, so a notebook can
+  open the workbench's database URL as it is
+  (`create_engine(os.environ["KARN_JUPYTER_DATABASE_URL"])`, pandas
+  `read_sql`). SQLAlchemy 2.1 maps a bare `postgresql://` URL to
+  psycopg 3, which only psycopg2 was installed for (T9 acceptance,
+  observation O4). The pipeline keeps psycopg2 and its own driver pin.
+- `notebooks/DEMO/DEMO_01_EN.ipynb`: a guided demo of the Karn Jupyter
+  workbench (the rules of the place, a first query and chart, the project
+  packages as modules), then the clustering pipeline step by step on a
+  real window. Read-only; pushes nothing (T9). French copy:
+  `notebooks/DEMO/DEMO_01_FR.ipynb`.
+
+### Changed
+
+- `config.database_url()` falls back to `KARN_JUPYTER_DATABASE_URL` when
+  `KARN_TABLETS_DATABASE_URL_RO` is unset, so `extract`'s helpers work
+  from a Karn Jupyter notebook as they are (T9). The scheduled job sets
+  `KARN_TABLETS_DATABASE_URL_RO`, which still wins.
+
 ## [2.0.0] "Morningtide" - 2026-09-06
 
 ### Added

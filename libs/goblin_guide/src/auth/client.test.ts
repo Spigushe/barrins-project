@@ -870,6 +870,63 @@ describe('listApplications', () => {
   })
 })
 
+describe('ssoAuthorize (ADR-21)', () => {
+  const REDIRECT = 'https://karn.test/_gate/callback?code=abc&state=st-1'
+
+  it('POSTs application_key + state with the bearer token and returns the redirect', async () => {
+    store.set(PAIR)
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      expect(url).toBe(`${SERVICE_URL}/api/v1/sso/authorize`)
+      expect(init?.method).toBe('POST')
+      expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer access-1')
+      expect(JSON.parse(String(init?.body))).toEqual({
+        application_key: 'karn_jupyter',
+        state: 'st-1',
+      })
+      return json({ redirect_url: REDIRECT })
+    })
+    const client = createIdentityClient({
+      serviceUrl: SERVICE_URL,
+      tokenStore: store,
+      fetchImpl,
+    })
+
+    await expect(client.ssoAuthorize('karn_jupyter', 'st-1')).resolves.toEqual({
+      redirect_url: REDIRECT,
+    })
+  })
+
+  it.each([403, 404])('throws IdentityError carrying the %i status', async (status) => {
+    store.set(PAIR)
+    const fetchImpl = vi.fn(async () => json({ detail: 'no' }, status))
+    const client = createIdentityClient({
+      serviceUrl: SERVICE_URL,
+      tokenStore: store,
+      fetchImpl,
+    })
+
+    await expect(client.ssoAuthorize('karn_jupyter', 's')).rejects.toMatchObject({
+      name: 'IdentityError',
+      status,
+    })
+  })
+
+  it.each(['javascript:alert(1)', 'not a url', 'ftp://karn.test/x'])(
+    'rejects a non-http(s) redirect_url (%s)',
+    async (redirect) => {
+      store.set(PAIR)
+      const fetchImpl = vi.fn(async () => json({ redirect_url: redirect }))
+      const client = createIdentityClient({
+        serviceUrl: SERVICE_URL,
+        tokenStore: store,
+        fetchImpl,
+      })
+
+      await expect(client.ssoAuthorize('karn_jupyter', 's')).rejects.toThrow()
+    },
+  )
+})
+
 describe('cookie mode (ADR-18)', () => {
   const cookieClient = (fetchImpl: FetchLike) =>
     createIdentityClient({

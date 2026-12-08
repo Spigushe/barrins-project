@@ -37,6 +37,8 @@ nav:
                 - Integration Contract: back/barrins_identity/integration.md
                 - Service Accounts: back/barrins_identity/service-accounts.md
                 - Test Plan: back/barrins_identity/tests.md
+          - Identity Gate:
+                - Home: back/identity_gate/index.md
     - Frontend:
           - Home: front/index.md
           - Tamiyo Scroll:
@@ -89,6 +91,8 @@ nav:
                 - FastAPI Backend: ops/roles/fastapi_backend/index.md
                 - GitHub Token: ops/roles/github_token/index.md
                 - Karn Ingest Token: ops/roles/karn_ingest_token/index.md
+                - Karn Jupyter: ops/roles/karn_jupyter/index.md
+                - Karn Notebooks Sync: ops/roles/karn_notebooks_sync/index.md
                 - Karn Tablets: ops/roles/karn_tablets/index.md
                 - MTGJSON Import Scheduler: ops/roles/mtgjson_import_scheduler/index.md
                 - pgAdmin: ops/roles/pgadmin/index.md
@@ -102,10 +106,12 @@ nav:
           - Security:
                 - Home: ops/security/index.md
                 - Secrets Management: ops/security/secrets.md
+                - Gated Applications: ops/security/gated-apps.md
           - Operations: ops/operations/index.md
           - Incidents:
                 - Home: ops/incidents/index.md
                 - PostgreSQL disk full: ops/incidents/2026-08-15-postgres-disk-full.md
+                - Scripture sweep filled the disk: ops/incidents/2026-09-06-postgres-disk-full-scripture-sweep.md
           - Deployment Strategy: ops/deployment_strategy.md
           - Roadmap: ops/roadmap.md
           - Releases:

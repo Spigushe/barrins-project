@@ -12,6 +12,12 @@ The token format is owned by `apps/barrins_identity/app/core/security.py`:
     user access  : sub, role, email, tkv, type="access",  account_type="user",    exp
     user refresh : same shape,                             type="refresh"
     service      : sub, scopes, tkv,      type="service",  account_type="service", exp
+    app session  : sub, role, tkv, aud, auth_time, iat,
+                   type="app_session", account_type="user", exp   (ADR-21)
+
+A token carrying `aud` is only accepted when the caller passes the matching
+`expected_audience`; without it PyJWT rejects any `aud`, so an app session
+token can never pass for an ordinary user access token.
 
 A stateless verifier does **not** re-check `tkv` (the principal's
 `token_version`) — only the identity service does, at `/auth/refresh`,
@@ -88,7 +94,10 @@ class VerifiedPrincipal:
     `role` is set only for user tokens; `scopes` only for service tokens.
     `token_version` is surfaced for callers that choose to do their own
     stricter revocation check against the identity service — it is not
-    validated here.
+    validated here. `audience` is set when an `expected_audience` was
+    verified (app session tokens, ADR-21); `issued_at` (Unix seconds) is
+    the token's `iat` when present — a gate uses it to decide when to
+    renew.
     """
 
     subject: str
@@ -98,6 +107,8 @@ class VerifiedPrincipal:
     role: str | None = None
     email: str | None = None
     scopes: tuple[str, ...] = ()
+    audience: str | None = None
+    issued_at: int | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -199,8 +210,12 @@ async def verify_token(
     expected_account_type: AccountType,
     required_scope: str | None = None,
     expected_token_type: str | None = None,
+    expected_audience: str | None = None,
 ) -> VerifiedPrincipal:
     """Verify a Barrin's Identity token locally against the cached JWKS.
+
+    `expected_audience` (ADR-21) requires the token's `aud` to equal it.
+    Left at `None`, a token that carries any `aud` is rejected.
 
     Raises:
         InvalidToken: missing/malformed/expired token, unknown signing
@@ -223,7 +238,9 @@ async def verify_token(
     public_key = await cache.get_key(kid)
 
     try:
-        payload: dict[str, Any] = jwt.decode(token, public_key, algorithms=[_ALGORITHM])
+        payload: dict[str, Any] = jwt.decode(
+            token, public_key, algorithms=[_ALGORITHM], audience=expected_audience
+        )
     except jwt.PyJWTError as exc:
         raise InvalidToken(str(exc)) from exc
 
@@ -241,6 +258,7 @@ async def verify_token(
     try:
         subject = str(payload["sub"])
         token_version = int(payload["tkv"])
+        issued_at = int(payload["iat"]) if "iat" in payload else None
     except (KeyError, TypeError, ValueError) as exc:
         raise InvalidToken(f"Token is missing a required claim: {exc}") from exc
 
@@ -256,6 +274,8 @@ async def verify_token(
         role=payload.get("role"),
         email=payload.get("email"),
         scopes=scopes,
+        audience=expected_audience,
+        issued_at=issued_at,
     )
 
 
@@ -268,6 +288,7 @@ def make_verify_dependency(
     expected_account_type: AccountType,
     required_scope: str | None = None,
     expected_token_type: str | None = None,
+    expected_audience: str | None = None,
 ) -> Callable[..., Awaitable[VerifiedPrincipal]]:
     """Build a FastAPI dependency that verifies the bearer token and
     returns a :class:`VerifiedPrincipal`.
@@ -299,6 +320,7 @@ def make_verify_dependency(
                 expected_account_type=expected_account_type,
                 required_scope=required_scope,
                 expected_token_type=expected_token_type,
+                expected_audience=expected_audience,
             )
         except InsufficientScope as exc:
             raise HTTPException(

@@ -9,6 +9,7 @@ import { ServiceAccountsRoute } from './ServiceAccountsRoute'
 import { SessionBootSplash } from './SessionBootSplash'
 import { Shell } from './Shell'
 import { SignupRoute } from './SignupRoute'
+import { SsoRoute } from './SsoRoute'
 import { VerifyEmailRoute } from './VerifyEmailRoute'
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -46,6 +47,14 @@ export function App() {
           element={
             <RequireAuth>
               <ServiceAccountsRoute />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/sso"
+          element={
+            <RequireAuth>
+              <SsoRoute />
             </RequireAuth>
           }
         />

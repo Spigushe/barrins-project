@@ -136,7 +136,7 @@
   ansible.builtin.command: "/home/{{ username }}/.local/bin/uv run alembic upgrade head"
   args:
     chdir: "{{ fastapi_backend_config.work_dir }}"
-  when: fastapi_backend_pyproject.stat.exists
+  when: fastapi_backend_pyproject.stat.exists and fastapi_backend_config.run_migrations | bool
   changed_when: true
 
 - name: Add service

@@ -71,10 +71,11 @@ reference date (`--date-to YYYY-MM-DD`), and the window math
 (`libs/dc_calendar/dc_calendar/windowing.py`) is pure date arithmetic off
 that date, nothing hardcoded to "now" beyond the CLI's own default -- so a
 historical window can be clustered manually at any time, e.g. once
-production has real multi-year tournament history to work with (staging's
-copy is pruned to a 90-day retention window, see
-`scripts/refresh_karn_tablets_data_staging.sh`, and can't backfill much on
-its own).
+production has real multi-year tournament history to work with (staging
+only holds production's last 90 days of `bs_*` data, refreshed on the VPS
+with `sudo bash scripts/refresh_karn_tablets_data_staging.sh`, which
+requires both databases at the same Alembic revision, so it can't
+backfill much on its own).
 
 To backfill one historical window, SSH in and run the CLI directly (not
 the wrapper script, since that never takes `--date-to`):

@@ -46,6 +46,11 @@ dev = [
     "ruff>=0.15.22",
     "ty>=0.0.62",
 ]
+jupyter = [
+    "jupyterlab>=4.6.7",
+    "matplotlib>=3.11.2",
+    "psycopg[binary]>=3.3.9",
+]
 
 [tool.setuptools.packages.find]
 include = ["karn_tablets*"]

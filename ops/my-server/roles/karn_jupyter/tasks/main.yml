@@ -1,0 +1,281 @@
+---
+# JupyterLab workbench over Karn Tablets' data (T9, ADR-21). Runs from the
+# uv venv of apps/karn_tablets (`jupyter` dependency group), exported from
+# the monorepo checkout already on the host, as a dedicated system user,
+# sandboxed by systemd and bound to 127.0.0.1. nginx puts the identity gate
+# in front of it and injects Jupyter's own token. No Docker image: like
+# every other app, the code comes from GitHub through the playbook.
+
+# --- Service user -----------------------------------------------------------
+
+- name: Create the service's system user
+  ansible.builtin.user:
+    name: "{{ karn_jupyter_config.user }}"
+    system: true
+    shell: /usr/sbin/nologin
+    home: "{{ karn_jupyter_config.state_dir }}"
+    create_home: false
+
+- name: Create the service's home and notebooks directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ karn_jupyter_config.user }}"
+    group: "{{ karn_jupyter_config.user }}"
+    mode: "0700"
+  loop:
+    - "{{ karn_jupyter_config.state_dir }}"
+    - "{{ karn_jupyter_config.notebooks_dir }}"
+
+# --- Code and environment ---------------------------------------------------
+
+- name: Create the install root
+  ansible.builtin.file:
+    path: "{{ karn_jupyter_config.install_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Read the commit the checkout is at  # noqa: command-instead-of-module
+  # The git module would run git as root in a checkout owned by
+  # {{ username }} and hit git's "dubious ownership" refusal; the command
+  # passes -c safe.directory for this one read instead.
+  ansible.builtin.command: >-
+    git -c safe.directory={{ karn_jupyter_config.checkout }}
+    -C {{ karn_jupyter_config.checkout }} rev-parse HEAD
+  register: karn_jupyter_source_revision
+  changed_when: false
+
+- name: Read the commit currently installed
+  ansible.builtin.command: "cat {{ karn_jupyter_config.revision_file }}"
+  register: karn_jupyter_installed_revision
+  changed_when: false
+  failed_when: false
+
+- name: Check whether the venv exists
+  ansible.builtin.stat:
+    path: "{{ karn_jupyter_config.project_dir }}/.venv/bin/jupyter"
+  register: karn_jupyter_venv
+
+- name: Decide whether to reinstall
+  ansible.builtin.set_fact:
+    karn_jupyter_reinstall: >-
+      {{ karn_jupyter_installed_revision.stdout | trim != karn_jupyter_source_revision.stdout | trim
+      or not karn_jupyter_venv.stat.exists }}
+
+- name: Export the sources at that commit (no .git, so no GitHub token on disk)
+  when: karn_jupyter_reinstall | bool
+  ansible.builtin.shell: |
+    set -o pipefail
+    rm -rf {{ karn_jupyter_config.src_dir }}.new
+    mkdir -m 0755 {{ karn_jupyter_config.src_dir }}.new
+    git -c safe.directory={{ karn_jupyter_config.checkout }} \
+      -C {{ karn_jupyter_config.checkout }} archive --format=tar \
+      {{ karn_jupyter_source_revision.stdout | trim }} \
+      {{ karn_jupyter_config.exported_paths | join(' ') }} \
+      | tar -x -C {{ karn_jupyter_config.src_dir }}.new
+    rm -rf {{ karn_jupyter_config.src_dir }}
+    mv {{ karn_jupyter_config.src_dir }}.new {{ karn_jupyter_config.src_dir }}
+  args:
+    executable: /bin/bash
+  changed_when: true
+  notify: Restart karn_jupyter
+
+- name: Install the jupyter environment with uv
+  when: karn_jupyter_reinstall | bool
+  ansible.builtin.command: >-
+    {{ karn_jupyter_config.uv }} sync --frozen --no-dev --group jupyter
+    --compile-bytecode
+  args:
+    chdir: "{{ karn_jupyter_config.project_dir }}"
+  environment:
+    UV_PYTHON_INSTALL_DIR: "{{ karn_jupyter_config.python_dir }}"
+    UV_CACHE_DIR: "{{ karn_jupyter_config.cache_dir }}"
+  changed_when: true
+  notify: Restart karn_jupyter
+
+- name: Record the installed commit
+  ansible.builtin.copy:
+    dest: "{{ karn_jupyter_config.revision_file }}"
+    content: "{{ karn_jupyter_source_revision.stdout | trim }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+
+# --- Database access (notebooks, read-only role, local TCP only) ------------
+
+- name: Locate the PostgreSQL configuration directory
+  ansible.builtin.find:
+    paths: /etc/postgresql
+    file_type: directory
+    patterns: "main"
+    recurse: true
+  register: karn_jupyter_pg_conf_dirs
+
+- name: Fail if no PostgreSQL installation was found
+  ansible.builtin.fail:
+    msg: >-
+      No /etc/postgresql/<version>/main directory found — run setup_packages
+      on this host first (it installs postgresql).
+  when: karn_jupyter_pg_conf_dirs.files | length == 0
+
+- name: Limit the notebooks' role to its one database, from localhost only
+  # First match wins in pg_hba.conf: this block sits at the top so the
+  # reject lines apply before any generic `all` rule further down.
+  ansible.builtin.blockinfile:
+    path: "{{ karn_jupyter_pg_conf_dirs.files[0].path }}/pg_hba.conf"
+    insertbefore: BOF
+    marker: "# {mark} ANSIBLE MANAGED BLOCK karn_jupyter"
+    block: |
+      host    {{ karn_jupyter_config.database }}    {{ karn_jupyter_config.database_role }}    127.0.0.1/32    scram-sha-256
+      host    {{ karn_jupyter_config.database }}    {{ karn_jupyter_config.database_role }}    ::1/128         scram-sha-256
+      host    all    {{ karn_jupyter_config.database_role }}    all    reject
+      local   all    {{ karn_jupyter_config.database_role }}    reject
+  notify: Reload postgresql
+
+# --- Service ----------------------------------------------------------------
+
+- name: Create the configuration directory
+  ansible.builtin.file:
+    path: "{{ karn_jupyter_config.config_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Deploy the service environment (Jupyter token, database URL)
+  no_log: true
+  ansible.builtin.template:
+    src: jupyter.env.j2
+    dest: "{{ karn_jupyter_config.config_dir }}/jupyter.env"
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Restart karn_jupyter
+
+- name: Deploy the systemd unit
+  ansible.builtin.template:
+    src: karn_jupyter.service.j2
+    dest: /etc/systemd/system/karn_jupyter.service
+    mode: "0644"
+  notify: Restart karn_jupyter
+
+- name: Enable and start JupyterLab
+  ansible.builtin.systemd:
+    name: karn_jupyter.service
+    daemon_reload: true
+    enabled: true
+    state: started
+
+# --- nginx ------------------------------------------------------------------
+
+- name: Add http-context definitions (rate-limit zone, maps)
+  ansible.builtin.template:
+    src: http-context.conf.j2
+    dest: /etc/nginx/conf.d/karn_jupyter.conf
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Add the security headers snippet
+  ansible.builtin.template:
+    src: security_headers.conf.j2
+    dest: /etc/nginx/snippets/karn_jupyter_security_headers.conf
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Add the upstream credential snippet (Jupyter token, root-only)
+  no_log: true
+  ansible.builtin.template:
+    src: upstream_auth.conf.j2
+    dest: /etc/nginx/snippets/karn_jupyter_upstream_auth.conf
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Reload nginx
+
+- name: Add the HTTPS site configuration
+  ansible.builtin.template:
+    src: https.conf.j2
+    dest: "/etc/nginx/sites-enabled/{{ karn_jupyter_config.server_name }}.https.conf"
+    mode: "0644"
+  notify: Reload nginx
+
+# --- Health (§31.2) -----------------------------------------------------------
+# A unit that crash-loops after "Restart the service" still reports changed,
+# not failed: check that both services actually answer before calling the
+# deploy a success. Handlers run first so JupyterLab is checked after its
+# restart.
+
+- name: Apply pending restarts and reloads before the health checks
+  ansible.builtin.meta: flush_handlers
+
+- name: Check the identity gate answers on its own route
+  # /_gate/health, not /health: a 200 from whatever else holds the port
+  # (the 2026-12-06 incident: another app on 8031) must not pass.
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ karn_jupyter_config.gate_port }}/_gate/health"
+    status_code: 200
+  register: karn_jupyter_gate_health
+  until: karn_jupyter_gate_health.status == 200
+  retries: 10
+  delay: 3
+
+- name: Check JupyterLab answers
+  # /api is unauthenticated and returns Jupyter's version.
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ karn_jupyter_config.port }}/api"
+    status_code: 200
+  register: karn_jupyter_lab_health
+  until: karn_jupyter_lab_health.status == 200
+  retries: 10
+  delay: 3
+
+# JupyterLab answering is not enough: a kernel killed by the sandbox at
+# start (first staging deploy, 2026-12-06) leaves a server that serves
+# notebooks and runs nothing. Start one, check it survives, remove it.
+- name: Start a test kernel
+  no_log: true
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ karn_jupyter_config.port }}/api/kernels"
+    method: POST
+    headers:
+      Authorization: "token {{ karn_jupyter_config.token }}"
+    body_format: json
+    body:
+      name: python3
+    status_code: 201
+  register: karn_jupyter_test_kernel
+
+- name: Give a failing kernel time to exhaust its restarts
+  ansible.builtin.wait_for:
+    timeout: 15
+
+- name: Check the test kernel is still alive
+  no_log: true
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ karn_jupyter_config.port }}/api/kernels/{{ karn_jupyter_test_kernel.json.id }}"
+    headers:
+      Authorization: "token {{ karn_jupyter_config.token }}"
+    status_code: [200, 404]
+  register: karn_jupyter_test_kernel_state
+
+- name: Fail if kernels cannot run
+  ansible.builtin.assert:
+    that:
+      - karn_jupyter_test_kernel_state.status == 200
+      - karn_jupyter_test_kernel_state.json.execution_state not in ['dead', 'restarting', 'autorestarting']
+    fail_msg: >-
+      A Python kernel does not survive its start: see
+      journalctl -u karn_jupyter -n 60 (a sandbox restriction in
+      karn_jupyter.service is the first suspect).
+    quiet: true
+
+- name: Remove the test kernel
+  no_log: true
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ karn_jupyter_config.port }}/api/kernels/{{ karn_jupyter_test_kernel.json.id }}"
+    method: DELETE
+    headers:
+      Authorization: "token {{ karn_jupyter_config.token }}"
+    status_code: [204, 404]

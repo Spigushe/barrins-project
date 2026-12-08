@@ -1,0 +1,35 @@
+---
+karn_jupyter_config:
+  server_name: "{{ karn_jupyter_server_name }}"
+  # Monorepo checkout already at the ref being deployed (the gate's, cloned
+  # by fastapi_backend just before this role). Jupyter's code is exported
+  # from it, never cloned a second time.
+  checkout: "{{ karn_jupyter_checkout }}"
+  user: "{{ karn_jupyter_user | default('karn_jupyter') }}"
+  port: "{{ karn_jupyter_port | default(8888) }}"
+  gate_port: "{{ karn_jupyter_gate_port }}"
+  token: "{{ karn_jupyter_token }}"
+  # Extra KEY=VALUE lines for the notebooks' environment
+  # (KARN_JUPYTER_DATABASE_URL), from secrets/karn_jupyter/notebooks.env.
+  notebooks_env: "{{ karn_jupyter_notebooks_env }}"
+  database: "{{ karn_jupyter_database }}"
+  database_role: "{{ karn_jupyter_database_role | default('karn_jupyter_ro') }}"
+  memory_max: "{{ karn_jupyter_memory_max | default('3G') }}"
+  uv: "/home/{{ username }}/.local/bin/uv"
+  # Root-owned, read-only for the service: the code, its venv and the
+  # uv-managed interpreter. Nothing here lives under /home, which the
+  # service cannot see (ProtectHome=yes).
+  install_root: /opt/karn_jupyter
+  src_dir: /opt/karn_jupyter/src
+  project_dir: /opt/karn_jupyter/src/apps/karn_tablets
+  python_dir: /opt/karn_jupyter/python
+  cache_dir: /opt/karn_jupyter/uv-cache
+  revision_file: /opt/karn_jupyter/REVISION
+  # Writable by the service: its home (systemd StateDirectory) and the
+  # notebooks inside it.
+  state_dir: /var/lib/karn_jupyter
+  notebooks_dir: /var/lib/karn_jupyter/notebooks
+  config_dir: /etc/karn_jupyter
+  exported_paths:
+    - apps/karn_tablets
+    - libs/dc_calendar

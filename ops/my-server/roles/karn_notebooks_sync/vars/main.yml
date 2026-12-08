@@ -1,0 +1,17 @@
+---
+karn_notebooks_sync_config:
+  repo: "{{ karn_notebooks_sync_repo | default('Spigushe/karn-notebooks') }}"
+  branch: "{{ karn_notebooks_sync_branch | default('main') }}"
+  # JupyterLab's root and the user owning it (karn_jupyter role).
+  source_dir: "{{ karn_notebooks_sync_source_dir | default('/var/lib/karn_jupyter/notebooks') }}"
+  source_owner: "{{ karn_notebooks_sync_source_owner | default('karn_jupyter') }}"
+  # Folder of the repository the notebooks are mirrored into; the rest of
+  # the repository (its README) is left alone.
+  target_subdir: notebooks
+  # Root only (0700): the deploy key and the clone never leave it, and the
+  # karn_jupyter user cannot read it (acceptance case I-7).
+  state_dir: /var/lib/karn_notebooks_sync
+  deploy_key: /var/lib/karn_notebooks_sync/deploy_key
+  known_hosts: /var/lib/karn_notebooks_sync/known_hosts
+  checkout: /var/lib/karn_notebooks_sync/repo
+  script_dir: /usr/local/lib/karn_notebooks_sync

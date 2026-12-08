@@ -18,6 +18,11 @@ truth instead of drifting into a second copy.
 - [Karn Ingest Token](karn_ingest_token/index.md) — reads the shared
   `KARN_INGEST_TOKEN`, injected into both `barrins_api.yml` and
   `karn_tablets.yml`.
+- [Karn Jupyter](karn_jupyter/index.md) — the JupyterLab workbench at
+  `karn-jupyter.barrins-codex.org`, a systemd-confined service behind the
+  identity gate (Goblin Guide SSO, ADR-21).
+- [Karn Notebooks Sync](karn_notebooks_sync/index.md) — hourly push of
+  the workbench's notebooks, outputs stripped, to `Spigushe/karn-notebooks`.
 - [Karn Tablets](karn_tablets/index.md) — the metagame-clustering
   pipeline as a daily systemd-timer job.
 - [pgAdmin](pgadmin/index.md) — pgAdmin4 in Docker, reverse-proxied with

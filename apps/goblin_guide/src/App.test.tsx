@@ -1,9 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { IdentityProvider } from '@barrins/goblin-guide'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from './App'
+import { leaveTo } from './navigation'
+
+// jsdom can't really navigate away; the SSO route's redirect is asserted here.
+vi.mock('./navigation', () => ({ leaveTo: vi.fn() }))
 
 const PAIR = { access_token: 'a', refresh_token: 'r', token_type: 'bearer' }
 const PRINCIPAL = {
@@ -392,5 +396,114 @@ describe('<App> — return_to back link', () => {
     renderApp('/?return_to=javascript%3Aalert(1)&return_label=Evil', cookieRestore, true)
     await screen.findByRole('heading', { name: 'Account' })
     expect(screen.queryByRole('link', { name: /^← Back to/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('<App> — /sso handoff (ADR-21)', () => {
+  const KARN = {
+    key: 'karn_jupyter',
+    name: 'Karn Tablets',
+    description: 'ML.',
+    url: 'https://karn.test',
+    logo_svg: '<svg/>',
+    access: 'role_denied',
+    min_role: 'ml_developer',
+  }
+  const REDIRECT = 'https://karn.test/_gate/callback?code=c0de&state=st-1'
+
+  function signedIn(authorize: (init?: RequestInit) => Response) {
+    return vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/api/v1/auth/refresh')) {
+        return jsonResponse({ access_token: 'a', token_type: 'bearer' })
+      }
+      if (url.endsWith('/auth/me')) return jsonResponse(PRINCIPAL)
+      if (url.endsWith('/api/v1/applications')) return jsonResponse([KARN])
+      if (url.endsWith('/api/v1/sso/authorize')) return authorize(init)
+      throw new Error(`unexpected ${url}`)
+    })
+  }
+
+  function authorizeCalls(fetchImpl: ReturnType<typeof vi.fn>) {
+    return fetchImpl.mock.calls.filter(([url]) => String(url).endsWith('/sso/authorize'))
+  }
+
+  beforeEach(() => {
+    vi.mocked(leaveTo).mockClear()
+  })
+
+  it('bounces a signed-out visit to the login screen, keeping app and state', async () => {
+    renderApp('/sso?app=karn_jupyter&state=st-1', vi.fn())
+    expect(
+      await screen.findByRole('heading', { name: "Barrin's Identity" }),
+    ).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/login')
+    expect(decodeURIComponent(window.location.search)).toContain(
+      'next=/sso?app=karn_jupyter&state=st-1',
+    )
+  })
+
+  it('asks identity once and follows the returned redirect', async () => {
+    const fetchImpl = signedIn((init) => {
+      expect(JSON.parse(String(init?.body))).toEqual({
+        application_key: 'karn_jupyter',
+        state: 'st-1',
+      })
+      return jsonResponse({ redirect_url: REDIRECT })
+    })
+    renderApp('/sso?app=karn_jupyter&state=st-1', fetchImpl, true)
+
+    await waitFor(() => expect(leaveTo).toHaveBeenCalledWith(REDIRECT))
+    expect(authorizeCalls(fetchImpl)).toHaveLength(1)
+  })
+
+  it('shows the denial, named after the app, on a 403', async () => {
+    renderApp(
+      '/sso?app=karn_jupyter&state=st-1',
+      signedIn(() => jsonResponse({ detail: 'no' }, 403)),
+      true,
+    )
+    expect(
+      await screen.findByRole('heading', {
+        name: "Your account can't open Karn Tablets",
+      }),
+    ).toBeInTheDocument()
+    expect(leaveTo).not.toHaveBeenCalled()
+  })
+
+  it('says the app is unavailable on a 404', async () => {
+    renderApp(
+      '/sso?app=unknown&state=st-1',
+      signedIn(() => jsonResponse({ detail: 'no' }, 404)),
+      true,
+    )
+    expect(
+      await screen.findByRole('heading', { name: "This application isn't available" }),
+    ).toBeInTheDocument()
+  })
+
+  it('offers a retry on any other error, which mints a new code', async () => {
+    let calls = 0
+    const fetchImpl = signedIn(() => {
+      calls += 1
+      return calls === 1
+        ? jsonResponse({ detail: 'boom' }, 500)
+        : jsonResponse({ redirect_url: REDIRECT })
+    })
+    const { user } = renderApp('/sso?app=karn_jupyter&state=st-1', fetchImpl, true)
+
+    await user.click(await screen.findByRole('button', { name: 'Try again' }))
+
+    await waitFor(() => expect(leaveTo).toHaveBeenCalledWith(REDIRECT))
+    expect(authorizeCalls(fetchImpl)).toHaveLength(2)
+  })
+
+  it('rejects an incomplete link without calling identity', async () => {
+    const fetchImpl = signedIn(() => jsonResponse({ redirect_url: REDIRECT }))
+    renderApp('/sso?app=karn_jupyter', fetchImpl, true)
+
+    expect(
+      await screen.findByRole('heading', { name: 'This sign-in link is incomplete' }),
+    ).toBeInTheDocument()
+    expect(authorizeCalls(fetchImpl)).toHaveLength(0)
   })
 })

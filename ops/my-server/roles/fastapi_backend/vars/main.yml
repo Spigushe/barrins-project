@@ -13,6 +13,9 @@ fastapi_backend_config:
     + ('/' + fastapi_backend_repo_subdir if (fastapi_backend_repo_subdir | default('')) | length > 0 else '') }}
   port: "{{ fastapi_backend_port }}"
   entrypoint: "{{ fastapi_backend_entrypoint }}"
+  # false for an app with no database of its own (e.g. apps/identity_gate):
+  # skips `alembic upgrade head`, which would fail without an alembic.ini.
+  run_migrations: "{{ fastapi_backend_run_migrations | default(true) }}"
   env_vars: "{{ fastapi_backend_env | default({}) }}"
   env_file: "{{ fastapi_backend_env_file | default('') }}"
   github_token: "{{ fastapi_backend_github_token | default(github_token) }}"

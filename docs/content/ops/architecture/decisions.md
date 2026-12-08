@@ -1310,6 +1310,25 @@ shape until it was concretely needed.
   handled per ADR-1 — never committed, documented in
   `ops/my-server/secrets/README.md` once it exists.
 
+*Superseded 2026-12-05 (enforcement mechanism only):* the open
+"technical enforcement mechanism" above is settled by
+[ADR-21](#adr-21-goblin-guide-sso-code-handoff-session-return-for-spas)
+— a Goblin Guide code handoff to an `identity_gate` in front of
+JupyterLab, with the `ml_developer`-and-above rule kept only in
+identity's `applications` row. The purpose/scope decision above is
+unchanged. The "not yet built" consequence stands until T9 ships.
+
+*Built 2026-12-06:* the "not yet built" consequence above is closed.
+`ops/my-server/karn_jupyter.yml` deploys the workbench
+(`roles/karn_jupyter`: `register_ssl`, nginx vhost, systemd-confined
+JupyterLab) behind its identity gate, and `roles/karn_notebooks_sync`
+pushes the notebooks every hour. Access is enforced by `barrins_identity`
+through the gate, no longer only stated. It runs on staging identity
+until T9's acceptance plan passes; see
+[Gated Applications](../security/gated-apps.md). The auth secrets are
+handled per ADR-1 and documented in `ops/my-server/secrets/README.md`, as
+the last consequence above required.
+
 ## ADR-16: Adopt Barrin's Identity as the RS256 JWKS authority
 
 **Context.** ADR-7 (2026-07-25) delayed `barrins_identity` until a second
@@ -1812,3 +1831,308 @@ names, which the caller's own token does not carry), but afterwards
   (integration.md §3). Acceptable for `barrins_api`'s data routes.
 - `tolaria_news` still runs unauthenticated; when it grows auth it
   becomes the second JWKS consumer with no further `barrins_api` change.
+
+## ADR-21: Goblin Guide SSO (code handoff, session return for SPAs)
+
+**Context.** T9 (`docs/project/v2.0.0-bump/t9-karn-jupyter-workbench/`)
+resolved on 2026-08-29 that the Karn Tablets JupyterLab workbench at
+`karn-jupyter.barrins-codex.org` is gated by a live role check against
+`barrins_identity`, applied by a reverse proxy in front of an app with no
+auth of its own (`back/barrins_identity/integration.md` §8.8).
+§8.8 assumes "the proxy holds the user's token (from a Goblin Guide
+login)" but never says how the token gets there, and today it can't:
+
+- the user **access** token lives only in the Goblin Guide SPA's memory;
+- the **refresh** token is an `HttpOnly` cookie that is host-only to
+  `identity[-staging].barrins-codex.org` and path-scoped to
+  `/api/v1/auth` (`apps/barrins_identity/app/core/cookies.py`, ADR-18).
+
+So a browser sends nothing a proxy on `karn-jupyter.barrins-codex.org`
+could verify. Meanwhile the *access rule* already exists, once, in
+identity: the `applications` row `karn_jupyter`
+(`is_role_restricted=True`, `min_role=ml_developer`, seeded by migration
+`a7b8c9d0e1f2`, ADR-19), evaluated by
+`app/services/applications.py::compute_access` — the same function that
+drives the Goblin Guide launcher's `open` / `role_denied` /
+`login_required` card states. Access is confirmed as
+`ml_developer` (level 3) and above (2026-12-05), matching ADR-15.
+
+**Alternatives considered — how the token reaches the gated subdomain.**
+
+1. **The gate shows its own login form**, posts the credentials to
+   identity's `POST /auth/token` server-side, and keeps the resulting
+   tokens in its own host-only cookie.
+2. **Widen identity's refresh cookie** to `Domain=.barrins-codex.org`
+   (and a path every subdomain receives), so the gate can read it.
+3. **One-time-code handoff via Goblin Guide**: the gate sends the
+   browser to Goblin Guide, which (after its normal login) asks identity
+   for a short-lived, single-use code bound to the application, and
+   identity redirects back to that application's pre-registered callback,
+   where the gate redeems the code server-to-server. **Chosen.**
+4. **pgAdmin model**: Jupyter's own shared token, handed out
+   out-of-band. Already rejected by T9 sub-decision 1 (2026-08-29).
+5. **A full OAuth 2.0 / OIDC provider** inside identity, built on a
+   third-party library.
+
+**Alternatives considered — where the per-request role rule is
+enforced.**
+
+- (a) The gate receives an ordinary user access token and compares
+  `role >= ml_developer` itself.
+- (b) **Identity issues a token scoped to the application (`aud=<app
+  key>`) only while `compute_access(app, user) == open`, and re-checks
+  that on every renewal; the gate only verifies signature, type and
+  audience.** Chosen.
+
+**Trade-offs.** Option 1 duplicates the login form (and password
+handling) on a second domain — the exact thing identity / Goblin Guide
+exist to centralize (§13.1, ADR-16), and a phishing-shaped pattern to
+teach users. Option 2 changes the security properties of the refresh
+cookie (a 7-day credential sent to *every* subdomain, including any
+future app compromised or misconfigured); per §10.6 that needs Agent 3 +
+Agent 0 sign-off and it was refused outright by the user. Option 4 was
+already refused. Option 5 is the textbook answer but adds a dependency
+(§22) and a generic surface (client registration, consent, scopes,
+proof-key binding, discovery) far beyond one first-party consumer
+(§39/§48). Option 3
+is a narrow subset of the OAuth authorization-code flow with exactly one
+login UI, no new dependency, and a strictly additive identity contract
+(§4.4) — at the cost of building and testing that subset ourselves.
+
+For the rule: (a) copies `min_role` into the gate's configuration — two
+places to change, the §4.2 duplication the constitution forbids. (b)
+keeps the rule only in the `applications` row; changing who may open
+the workbench is a data change in identity, with no redeploy of the
+gate. (b) costs one new token type in identity and an optional audience
+parameter in `libs/identity_client`.
+
+**Decision.** Option 3 with rule placement (b).
+
+*`barrins_identity` (Agent 6):*
+
+- `applications` gains `sso_redirect_uri` (nullable `String(255)`).
+  Only an application with it set can use the handoff; the redirect is
+  built by identity from this column, never from a client-supplied URL
+  (exact match, no open redirect). Data migration sets `karn_jupyter`'s
+  to `https://karn-jupyter.barrins-codex.org/_gate/callback`.
+- New table `sso_handoff_codes`: `id`, `code_hash` (SHA-256 of a random
+  32-byte value from Python's `secrets` module — the raw code is never stored),
+  `user_id` → `users.id`, `application_id` → `applications.id`,
+  `expires_at` (issue + 60 s), `consumed_at` (nullable), `created_at`.
+- `POST /api/v1/sso/authorize` — user `Bearer` access token. Body
+  `{application_key, state}`. `404` if the app is unknown, inactive or
+  has no `sso_redirect_uri`; `403` if `compute_access` is not `open`.
+  Otherwise stores a code and returns `{redirect_url}` =
+  `sso_redirect_uri?code=…&state=…` (`state` echoed verbatim, opaque to
+  identity).
+- `POST /api/v1/sso/token` — **service** token carrying the scope
+  `identity:sso:exchange:<application_key>`. Body `{code}`. Consumes the
+  code atomically (`UPDATE … SET consumed_at = now() WHERE code_hash = …
+  AND consumed_at IS NULL AND expires_at > now() RETURNING …`), checks
+  that the code's application matches the caller's scope, re-runs
+  `compute_access` on the user's *current* row (and `is_active`), then
+  returns an **app session token**. Any failure is a uniform `401`
+  (no oracle on why a code is bad); a scope/application mismatch is `403`.
+- App session token: RS256, same JWKS key as every other token, claims
+  `sub`, `role`, `tkv`, `aud=<application_key>`, `type="app_session"`,
+  `account_type="user"`, `auth_time` (time of the Goblin Guide hop,
+  carried unchanged across renewals), `iat`, `exp`. Absolute lifetime:
+  `auth_time + REFRESH_TOKEN_EXPIRE_DAYS` — past that a new handoff is
+  required (silent if the Goblin Guide session is still alive).
+- `POST /api/v1/sso/refresh` — same service scope. Body
+  `{session_token}`. Verifies it, then re-checks `tkv ==
+  user.token_version`, `is_active`, and `compute_access == open`;
+  returns a rotated token (new `iat`, same `auth_time`) or `401` / `403`.
+- Existing user tokens, routes and cookies are unchanged.
+
+*`libs/identity_client` (Agent 6):*
+
+- `verify_token` gains `expected_audience: str | None = None`, passed to
+  `jwt.decode(audience=…)`. Default behavior is unchanged. Existing
+  consumers (`barrins_api`) reject an app session token twice over:
+  `type` mismatch, and PyJWT refusing a token that carries `aud` when no
+  audience is expected.
+
+*Goblin Guide (Agent 2):*
+
+- New route `/sso?app=<key>&state=<state>`. Unauthenticated visitors go
+  through the existing `/login?next=…` path first. It calls
+  `/sso/authorize` and does `window.location.assign(redirect_url)` with
+  the URL identity returned — it never assembles a redirect itself. A
+  `403` renders a "your account can't open this application" screen. No credential
+  form other than Goblin Guide's own. The same route serves phase 2's
+  session-return mode (below); which mode applies is decided by
+  identity's response, not by Goblin Guide.
+
+*`apps/identity_gate` (new, Agent 6)* — a small, generic FastAPI service
+configured per instance by `APPLICATION_KEY`, reusable by any future
+app gated per §8.8. It holds the service-account credentials and one
+cookie, `gate_session` (the app session token): `HttpOnly`, `Secure`,
+`SameSite=Lax`, host-only (no `Domain`), `Path=/`.
+
+- `GET /_gate/login?next=…` — sets a 10-minute `gate_state` cookie
+  (random `state` + a same-origin-path-only `next`) and redirects to
+  Goblin Guide `/sso`.
+- `GET /_gate/callback?code&state` — checks `state` against
+  `gate_state`, redeems the code via `/sso/token`, sets `gate_session`,
+  clears `gate_state`, redirects to `next` (the code leaves the URL bar).
+- `GET /_gate/verify` — nginx `auth_request` target. Verifies
+  `gate_session` locally (`expected_token_type="app_session"`,
+  `expected_audience=APPLICATION_KEY`). If `now - iat >
+  GATE_RECHECK_SECONDS` (default 600, aligned on the 10-minute access
+  TTL) it renews through `/sso/refresh` and returns the rotated cookie
+  in `Set-Cookie`, which nginx forwards (`auth_request_set` +
+  `add_header … always`). Returns `200`, `401` (no/expired/revoked
+  session → nginx sends the browser to `/_gate/login`) or `403`
+  (role no longer sufficient → static denial page).
+- `GET /_gate/logout` — clears `gate_session`, redirects to Goblin Guide.
+
+Implementation notes (2026-12-05, `apps/identity_gate` built; the decision
+above is unchanged): the cookies are named `__Host-gate_session` and
+`__Host-gate_state` (the `__Host-` prefix stops a sibling
+`*.barrins-codex.org` site from planting them; dropped only with
+`COOKIE_SECURE=false` for local http); the recheck interval is the
+environment variable `RECHECK_SECONDS`; `/_gate/verify` allows with `204`
+and answers `503` (nginx: `500`) when identity or its JWKS is unreachable;
+nginx's `@login` location proxies to `/_gate/login` with the original path
+in `X-Original-URI`, since nginx cannot URL-encode `$request_uri` into
+`?next=`. See `apps/identity_gate/README.md`.
+
+*`ops/my-server` (Agent 3)* — `karn_jupyter.yml` + role `karn_jupyter`:
+`register_ssl`; JupyterLab in Docker bound to `127.0.0.1`; the gate as a
+systemd service bound to `127.0.0.1`; an nginx vhost with `auth_request`
+on everything except `/_gate/`, `limit_req` on `/_gate/` (§23.4 — the
+login/callback routes are unauthenticated), WebSocket upgrade headers,
+and Jupyter's own token injected by nginx as `Authorization: token …`
+so Jupyter stays locked even if reached without the gate. The gate's
+service account (scope `identity:sso:exchange:karn_jupyter`) is created
+through identity's existing service-account admin route.
+
+Superseded 2026-12-05 (runtime shape, user decision while building the
+role): JupyterLab does **not** run in Docker. The project ships no
+Docker image; every app is synced from GitHub by its playbook and
+installed with `uv`. `karn_jupyter` therefore exports `apps/karn_tablets`
+and `libs/dc_calendar` from the gate's checkout (same commit, no `.git`)
+into `/opt/karn_jupyter`, installs `uv sync --group jupyter` there
+(root-owned, read-only for the service) and runs `jupyter lab` as a
+`karn_jupyter.service` systemd unit on `127.0.0.1:8888`, under a
+dedicated system user, confined by systemd (`ProtectSystem=strict`,
+`ProtectHome=yes`, only `/var/lib/karn_jupyter` writable, no
+capabilities). Working notebooks live in
+`/var/lib/karn_jupyter/notebooks` instead of a bind-mounted directory.
+Postgres is reached over `127.0.0.1`, with a `pg_hba.conf` block limiting
+`karn_jupyter_ro` to its one database. Accepted consequence: notebooks
+can reach the host's other loopback services (they hold no credential
+for them). See `ops/my-server/roles/karn_jupyter/README.md`.
+
+*Notebook retrieval (decided 2026-12-05):*
+
+- Working notebooks live in a **host directory bind-mounted** into the
+  container (`/home/<user>/karn_jupyter/notebooks`), not a named Docker
+  volume, so the host can read them without entering the container.
+- A host-side `karn_notebooks_sync` systemd service (`Type=oneshot`)
+  copies the `*.ipynb` / `*.py` / `*.md` files into a separate git
+  checkout, **clears every cell output and execution count in the copy**
+  (a short standard-library Python script, no extra package —
+  §22), commits only when something changed, and pushes to a dedicated
+  private repository (`Spigushe/karn-notebooks`, §26.5). The notebooks
+  on the server keep their outputs; only the pushed copy is stripped.
+  Data files and `.ipynb_checkpoints` are never synced.
+- A `.timer` runs it **every hour**. It can also be run on demand:
+  `sudo systemctl start karn_notebooks_sync.service` on the host, or
+  `ansible-playbook karn_jupyter.yml --tags notebooks-sync`. And
+  `karn_jupyter.yml` runs it as its **first task, before touching the
+  container**, so every version bump or redeploy is preceded by a
+  sync.
+- Push uses a **deploy key scoped to that one repository**, stored on
+  the host outside the bind-mounted directory, never visible from the
+  container (the container is shared by every authorized user). It is a
+  secret per ADR-1.
+- The sync is **one-way** (server → repository). Bringing a notebook
+  back to the server goes through JupyterLab's upload. A rejected push
+  fails the unit, visible in `systemctl status` / `journalctl`, like
+  the other scheduled jobs (ADR-15).
+
+*Phase 2 — Tamiyo Scroll moves its login to Goblin Guide (requested and
+accepted 2026-12-05; its own `proj/tamiyo-sso` branch after T9 ships).*
+Tamiyo Scroll is a browser SPA that already holds a normal user access
+token (it is the `Bearer` on every `barrins_api` call, ADR-20) and
+already restores its session from identity's refresh cookie in cookie
+mode (`IDENTITY_COOKIE_MODE = true`, ADR-18). That cookie lives on the
+identity host, so a login performed in Goblin Guide is already visible
+to Tamiyo's bootstrap refresh — `tamiyo` and `identity` are same-site
+subdomains of `barrins-codex.org`. What is *not* single-sign-on today is
+the UI: Tamiyo renders the shared `<LoginScreen>` on its own origin and
+keeps its own signup / forgot-password / reset / verify-email routes.
+Phase 2 therefore needs **no code handoff and no app session token**:
+
+- `/sso/authorize` gains a second, *session-return* mode for an
+  application whose row has `sso_redirect_uri` unset and a new
+  `sso_mode = "session"` (column added with phase 2, not now): it only
+  checks `compute_access` and returns `{redirect_url}` = the app's
+  registered `url` + an optional same-origin `next` path. No code is
+  stored.
+- Tamiyo's `/login`, `/signup`, `/forgot-password`, `/reset-password`,
+  `/verify-email` become redirects to Goblin Guide
+  `/sso?app=tamiyo_scroll&next=<path>` (kept as redirects, not deleted,
+  so existing e-mail links and bookmarks keep working — §4.4). On return
+  Tamiyo's existing cookie-mode bootstrap restores the session. Tamiyo
+  stops importing `<LoginScreen>` and the other auth screens.
+- Tamiyo's "Try the demo" entry point (S7) leaves the login page — where
+  it goes is an Agent 4 (UX) decision taken in phase 2.
+- Identity's `ALLOWED_ORIGINS` must list Tamiyo's origins (already
+  required by the ADR-20 cutover — verified, not added, in phase 2).
+
+Phase 2's alternatives: keep the embedded
+shared `<LoginScreen>` (status quo — no duplicated code but the form
+lives on several domains); the session-return redirect above
+(chosen 2026-12-05); or the full code handoff with a proof-key binding
+(unneeded — Tamiyo can
+already talk to identity directly and needs a general user token, not an
+app-scoped one).
+
+T9's remaining sub-decisions, confirmed 2026-12-05 on the precedents:
+Docker on `127.0.0.1` (pgAdmin); a dedicated `karn_jupyter_ro` Postgres
+role with `SELECT` on `bs_*` / `mj_*` / `kt_*`; a `jupyter` dependency
+group in `apps/karn_tablets` (no change to the pipeline's runtime
+dependencies, ADR-15), with `apps/karn_tablets/notebooks/` holding
+only notebooks deliberately curated into the monorepo, while work in
+progress lives in `karn-notebooks` (above); a single
+instance, validated against identity-staging and then switched to
+production identity (T9 acceptance plan).
+
+**Consequences.**
+
+- One login UI for the whole ecosystem stays true; the gated app never
+  sees a password or a general-purpose user token.
+- Who may open the workbench is changed in one place — the
+  `applications` row — and takes effect within `GATE_RECHECK_SECONDS`
+  for open sessions, with no gate redeploy. Same ≤10-minute revocation
+  latency as every other JWKS consumer (integration.md §3).
+- The identity contract grows by three routes, one table, one column and
+  one token type, all additive (§4.4). `barrins_api` needs no change.
+  `integration.md` §8.8 is rewritten around this flow when the identity
+  part ships.
+- An already-open Jupyter WebSocket (kernel channel) is authorized at
+  its handshake only and survives a revocation until it closes —
+  accepted, documented in the T9 acceptance plan.
+- The one-time code appears once in the nginx access log of the
+  callback; it is single-use and already consumed by then. Tokens never
+  appear in URLs or logs.
+- Notebooks are backed up off the server at most an hour behind, and
+  before every redeploy. Cell outputs are not: rerun a notebook to see
+  its results again.
+- After phase 2, Goblin Guide is the only origin that renders a
+  credential form for first-party apps; `@barrins/goblin-guide`'s auth
+  screens stay exported for Goblin Guide itself.
+- **Not decided here:** a generic OAuth/OIDC server, third-party
+  clients, a consent screen, or Tolaria News (no auth today, `Q-02`;
+  when it grows auth it follows phase 2's session-return mode). Phase 2's
+  exact UX (demo entry point, wording of the redirect) is left to its own
+  branch. No purge job is
+  introduced for `sso_handoff_codes` rows; that falls under §51's
+  still-open retention question. Gate-side global logout (bumping
+  `tkv`) is not added — Goblin Guide's existing logout and identity's
+  revocation model apply.
+- Supersedes ADR-15's open "technical enforcement mechanism" and its
+  "not yet built" consequence once T9 ships.
