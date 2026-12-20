@@ -120,6 +120,49 @@ uv run --project apps/karn_tablets python `
 - `--help` lists every option (partner pair via a repeated `--commander`,
   `--exact`, `--order`, `--limit`, `--core`/`--fringe` thresholds, ...).
 
+## Local analysis script: `scripts/one_drop_report.py`
+
+Same status as `commander_report.py`: manual, read-only, nothing pushed,
+no API contract. It ranks the most-played 1-mana creatures whose color
+identity fits inside W/B/R/G (no blue; colorless included unless
+`--exclude-colorless`), twice: across every Duel Commander deck, and
+inside the clusters identified as aggro.
+
+```powershell
+# from the repo root
+$env:REPORT_DATABASE_URL = "postgresql://<user>:<pwd>@<host>:5432/<db>"
+uv run --project apps/karn_tablets python `
+  apps/karn_tablets/scripts/one_drop_report.py --top 30
+```
+
+- **Normalization by deck date**: for each month, a card's play rate is
+  the share of *eligible* decks that play it. A deck is eligible when it
+  is dated on or after the card's first printing in a real release set
+  (Secret Lair, The List and promo umbrella sets are ignored, since each
+  carries one fixed date for years of printings) and its commanders'
+  color identity covers the card's. The score is the average monthly
+  rate, so busy months don't outweigh quiet ones and recent cards aren't
+  penalized for years they didn't exist. Plays dated before a card's
+  release (inconsistent `bs_decks.date` values) are ignored and counted
+  in the report.
+- **Aggro clusters**: Karn Tablets' clusters carry no aggro/midrange/
+  control label and don't store their member decks. The script labels a
+  cluster aggro when its representative mainboard has a nonland average
+  mana value `<= --max-avg-mv` (default 2.4) and at least
+  `--min-creatures` creatures (default 22). It approximates the
+  cluster's decks as those dated inside the run's window whose command
+  zone is contained in the archetype's commanders. It only uses the
+  latest run per window of `--window-kind` (default `banlist_period`), so
+  this ranking only covers the periods Karn Tablets has runs for.
+  `aggro_clusters.csv` lists every cluster's metrics so you can calibrate
+  the thresholds.
+- **Database**: same variables as above. Needs `SELECT` on `bs_*`,
+  `mj_cards` and `mj_sets`. The aggro section also needs `SELECT` on
+  `kt_*`, which `KARN_TABLETS_DATABASE_URL_RO` doesn't have, and is
+  skipped with a warning without it.
+- **Output**: `scripts/outputs/one-drops-<date>/` (git-ignored), or
+  `--out`: `report.md`, `all_time.csv`, `aggro.csv`, `aggro_clusters.csv`.
+
 ## Configuration
 
 | Variable | Purpose |
@@ -127,7 +170,7 @@ uv run --project apps/karn_tablets python `
 | `KARN_TABLETS_DATABASE_URL_RO` | Read-only Postgres credential, scoped to `bs_*`/`mj_cards` |
 | `BARRINS_API_URL` | `barrins_api` base URL |
 | `KARN_INGEST_TOKEN` | Shared secret for `POST /internal/karn/ingest` (`X-Karn-Token` header) |
-| `REPORT_DATABASE_URL` | Optional, `scripts/commander_report.py` only: database the report reads from (defaults to `KARN_TABLETS_DATABASE_URL_RO`) |
+| `REPORT_DATABASE_URL` | Optional, local analysis scripts only (`commander_report.py`, `one_drop_report.py`): database the reports read from (defaults to `KARN_TABLETS_DATABASE_URL_RO`) |
 
 Loaded from `apps/karn_tablets/.env` in local dev (`python-dotenv`); the
 systemd unit sets real environment variables in production, no `.env`
