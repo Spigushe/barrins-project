@@ -2083,6 +2083,32 @@ Phase 2 therefore needs **no code handoff and no app session token**:
 - Identity's `ALLOWED_ORIGINS` must list Tamiyo's origins (already
   required by the ADR-20 cutover — verified, not added, in phase 2).
 
+Phase 2 as built (2026-12-08, `proj/tamiyo-sso`; the decision above is
+unchanged):
+
+- `applications.sso_mode` (migration `c9d0e1f2a3b4`): nullable
+  `String(16)`, `code` or `session`; null = not reachable through SSO.
+  Two CHECK constraints keep it valid and keep `sso_redirect_uri` set
+  exactly when the mode is `code`. The migration sets `karn_jupyter` to
+  `code` and `tamiyo_scroll` to `session`; it does not touch `url`.
+- `url` is per-environment data: the seed carries production origins, so
+  staging identity's `tamiyo_scroll` row is set by hand to
+  `https://tamiyo-staging.barrins-codex.org` (user decision, 2026-12-08),
+  otherwise the session return would send staging users to production.
+- `/sso/authorize` takes an optional `next`, and `state` is required only
+  in `code` mode (`422` without it). Identity re-validates `next` (same
+  rule as the gate's `safe_next`) and falls back to the application's
+  root.
+- Goblin Guide passes `state` and `next` on as received; a `422` shows
+  the incomplete-link screen.
+- Tamiyo: "Try the demo" stays where it was, on Tamiyo's own pre-sign-in
+  screen at `/`, whose "Log in" now leaves for Goblin Guide (the UX point
+  left open above, user decision 2026-12-08). The redirect is silent.
+  Logging out returns to `/`, not `/login`. `/verify-email` and
+  `/reset-password` forward to Goblin Guide's routes of the same name with
+  their query, not to `/sso`, so e-mailed codes still reach a form that
+  uses them.
+
 Phase 2's alternatives: keep the embedded
 shared `<LoginScreen>` (status quo — no duplicated code but the form
 lives on several domains); the session-return redirect above
