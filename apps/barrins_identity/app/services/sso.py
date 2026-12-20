@@ -6,7 +6,10 @@ threshold lives only in the `applications` row, never in a gate:
 
 1. `authorize` — a signed-in user asks to open an application; identity
    issues a 60-second, single-use code and the redirect to the app's
-   registered callback.
+   registered callback (`code` mode). A `session`-mode application (a
+   browser SPA that restores its own session from identity's refresh
+   cookie, ADR-21 phase 2) only gets the access check and a redirect to
+   its `url`; steps 2 and 3 do not apply to it.
 2. `exchange` — the application's gate redeems the code for an app session
    token scoped to that application (`aud`).
 3. `renew` — the gate periodically renews that token; revocation
@@ -29,7 +32,7 @@ from app.core.security import (
     hash_sso_code,
 )
 from app.database.session import DatabaseSession
-from app.models.application import Application
+from app.models.application import Application, SsoMode
 from app.models.sso_handoff_code import SsoHandoffCode
 from app.models.user import User
 from app.schemas.applications import AccessState
@@ -45,7 +48,11 @@ class SsoError(Exception):
 
 
 class SsoApplicationNotFound(SsoError):
-    """Unknown or inactive application, or one with no registered callback."""
+    """Unknown or inactive application, or one not reachable through SSO."""
+
+
+class SsoStateRequired(SsoError):
+    """A `code`-mode application was asked for without the gate's `state`."""
 
 
 class SsoAccessDenied(SsoError):
@@ -101,23 +108,61 @@ def _issue(user: User, application: Application, auth_time: datetime) -> AppSess
     return AppSession(token=token, expires_at=expires_at)
 
 
-async def authorize(
-    session: DatabaseSession, user: User, application_key: str, state: str
-) -> str:
-    """Issue a handoff code for `user` → `application_key`; return the redirect.
+def safe_next_path(candidate: str | None) -> str:
+    """Return `candidate` if it is a same-origin path, else `/`.
 
-    Raises `SsoApplicationNotFound` (unknown / inactive / no callback) or
-    `SsoAccessDenied` (the launcher would show `role_denied`).
+    Rejects absolute and protocol-relative URLs (`//host`, `/\\host`) and
+    control characters — the same rule as the gate's `safe_next`, applied
+    here because identity builds the session-mode redirect itself.
+    """
+    if (
+        not candidate
+        or not candidate.startswith("/")
+        or candidate.startswith(("//", "/\\"))
+        or any(ord(char) < 0x20 or ord(char) == 0x7F for char in candidate)
+    ):
+        return "/"
+    return candidate
+
+
+async def authorize(
+    session: DatabaseSession,
+    user: User,
+    application_key: str,
+    state: str | None,
+    next_path: str | None = None,
+) -> str:
+    """Check `user` may open `application_key`; return where to send them.
+
+    `code` mode: issues a single-use handoff code and returns the registered
+    callback with `code` and `state`. `session` mode: returns the
+    application's `url` followed by `next_path` (same-origin paths only),
+    no code stored.
+
+    Raises `SsoApplicationNotFound` (unknown / inactive / no SSO mode),
+    `SsoStateRequired` (`code` mode without `state`) or `SsoAccessDenied`
+    (the launcher would show `role_denied`).
     """
     application = await _active_application(session, application_key)
-    if application is None or not application.sso_redirect_uri:
+    if application is None or application.sso_mode is None:
         raise SsoApplicationNotFound
+    if application.sso_mode == SsoMode.code and not state:
+        raise SsoStateRequired
     if compute_access(application, user) is not AccessState.open:
         logger.info(
             "SSO authorize denied: user=%s application=%s", user.id, application.key
         )
         raise SsoAccessDenied
 
+    if application.sso_mode == SsoMode.session:
+        logger.info(
+            "SSO session return: user=%s application=%s", user.id, application.key
+        )
+        return application.url.rstrip("/") + safe_next_path(next_path)
+
+    if not application.sso_redirect_uri or not state:
+        # Unreachable while the CHECK constraints hold; narrows the types.
+        raise SsoApplicationNotFound
     code = generate_sso_code()
     session.add(
         SsoHandoffCode(

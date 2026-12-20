@@ -6,6 +6,7 @@ row carries the access *policy*, `GET /api/v1/applications` computes a
 per-caller `access` state, and the SPA only renders cards.
 """
 
+import enum
 import uuid
 from datetime import datetime
 
@@ -26,6 +27,23 @@ from app.database import Base
 from app.models.user import UserRole
 
 
+class SsoMode(enum.StrEnum):
+    """How `POST /api/v1/sso/authorize` sends a user to an application (ADR-21).
+
+    - `code`: single-use handoff code to the registered `sso_redirect_uri`,
+      redeemed by the application's gate for an app session token.
+    - `session`: back to the application's `url`, no code. For a browser
+      SPA that restores its session from identity's refresh cookie itself
+      (Tamiyo Scroll, ADR-21 phase 2).
+
+    Stored as a plain string with a CHECK constraint, not a Postgres ENUM
+    (same reason as `AppKey`: a new mode needs no `ALTER TYPE`).
+    """
+
+    code = "code"
+    session = "session"
+
+
 class Application(Base):
     """A Barrin's application shown in the Goblin Guide launcher."""
 
@@ -35,6 +53,16 @@ class Application(Base):
         CheckConstraint(
             "NOT is_role_restricted OR (min_role IS NOT NULL AND needs_authentication)",
             name="ck_applications_role_restriction_consistent",
+        ),
+        CheckConstraint(
+            "sso_mode IS NULL OR sso_mode IN ('code', 'session')",
+            name="ck_applications_sso_mode_valid",
+        ),
+        # A callback exactly when the mode is `code`: `session` returns to
+        # `url`, and no mode means no SSO at all.
+        CheckConstraint(
+            "(sso_mode IS NOT DISTINCT FROM 'code') = (sso_redirect_uri IS NOT NULL)",
+            name="ck_applications_sso_mode_callback_consistent",
         ),
     )
 
@@ -75,12 +103,17 @@ class Application(Base):
         Enum(UserRole, name="userrole"),
         nullable=True,
     )
-    # Pre-registered callback of the Goblin Guide SSO handoff (ADR-21). Only
-    # an application with this set can be the target of POST /sso/authorize;
-    # the redirect is always built from this column, never from a
-    # client-supplied URL (no open redirect). Null = no handoff.
+    # Pre-registered callback of the Goblin Guide SSO handoff (ADR-21), set
+    # exactly when `sso_mode` is `code`. The redirect is always built from
+    # this column (or from `url` in `session` mode), never from a
+    # client-supplied URL (no open redirect).
     sso_redirect_uri: Mapped[str | None] = mapped_column(
         String(255),
+        nullable=True,
+    )
+    # SsoMode value; null = not reachable through POST /sso/authorize.
+    sso_mode: Mapped[str | None] = mapped_column(
+        String(16),
         nullable=True,
     )
     sort_order: Mapped[int] = mapped_column(

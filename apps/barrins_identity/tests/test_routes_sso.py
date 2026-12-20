@@ -11,6 +11,7 @@ a sequential replay and checked for real during the manual run.
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
 
+import httpx
 import jwt
 import pytest
 from httpx import AsyncClient
@@ -26,7 +27,7 @@ from app.core.security import (
     hash_password,
     hash_sso_code,
 )
-from app.models.application import Application
+from app.models.application import Application, SsoMode
 from app.models.service_account import ServiceAccount
 from app.models.sso_handoff_code import SsoHandoffCode
 from app.models.user import User, UserRole
@@ -105,6 +106,7 @@ async def apps(db_session) -> dict[str, Application]:
         is_role_restricted=True,
         min_role=UserRole.ml_developer,
         sso_redirect_uri=CALLBACK,
+        sso_mode=SsoMode.code,
         sort_order=30,
     )
     other = Application(
@@ -115,16 +117,27 @@ async def apps(db_session) -> dict[str, Application]:
         logo_svg="<svg/>",
         needs_authentication=True,
         sso_redirect_uri="https://other.test/_gate/callback?tenant=x",
+        sso_mode=SsoMode.code,
         sort_order=40,
     )
-    no_sso = Application(
+    session = Application(
         key="tamiyo_scroll",
         name="Tamiyo Scroll",
         description="Decks.",
-        url="https://tamiyo.test",
+        url="https://tamiyo.test/",
         logo_svg="<svg/>",
         needs_authentication=True,
+        sso_mode=SsoMode.session,
         sort_order=10,
+    )
+    no_sso = Application(
+        key="tolaria_news",
+        name="Tolaria News",
+        description="News.",
+        url="https://tolaria.test",
+        logo_svg="<svg/>",
+        needs_authentication=False,
+        sort_order=20,
     )
     inactive = Application(
         key="retired_app",
@@ -134,12 +147,19 @@ async def apps(db_session) -> dict[str, Application]:
         logo_svg="<svg/>",
         needs_authentication=True,
         sso_redirect_uri="https://retired.test/_gate/callback",
+        sso_mode=SsoMode.code,
         is_active=False,
         sort_order=50,
     )
-    db_session.add_all([karn, other, no_sso, inactive])
+    db_session.add_all([karn, other, session, no_sso, inactive])
     await db_session.commit()
-    return {"karn": karn, "other": other, "no_sso": no_sso, "inactive": inactive}
+    return {
+        "karn": karn,
+        "other": other,
+        "session": session,
+        "no_sso": no_sso,
+        "inactive": inactive,
+    }
 
 
 @pytest.fixture()
@@ -199,8 +219,8 @@ class TestAuthorize:
         )
         assert resp.status_code == 401
 
-    @pytest.mark.parametrize("app_key", ["unknown_app", "tamiyo_scroll", "retired_app"])
-    async def test_unknown_inactive_or_no_callback_is_404(
+    @pytest.mark.parametrize("app_key", ["unknown_app", "tolaria_news", "retired_app"])
+    async def test_unknown_inactive_or_no_sso_mode_is_404(
         self, client: AsyncClient, apps, ml_user, app_key
     ):
         resp = await client.post(
@@ -262,13 +282,112 @@ class TestAuthorize:
         assert query["tenant"] == ["x"]
         assert "code" in query
 
-    async def test_state_is_required(self, client: AsyncClient, apps, ml_user):
+    @pytest.mark.parametrize("body", [{"state": ""}, {}, {"state": None}])
+    async def test_state_is_required_in_code_mode(
+        self, client: AsyncClient, db_session, apps, ml_user, body
+    ):
         resp = await client.post(
             AUTHORIZE_URL,
-            json={"application_key": "karn_jupyter", "state": ""},
+            json={"application_key": "karn_jupyter", **body},
             headers=_user_headers(ml_user),
         )
         assert resp.status_code == 422
+        rows = (await db_session.execute(select(SsoHandoffCode))).scalars().all()
+        assert rows == []
+
+
+# ---------------------------------------------------------------------------
+# POST /sso/authorize, session mode (ADR-21 phase 2)
+# ---------------------------------------------------------------------------
+
+
+class TestAuthorizeSessionMode:
+    async def _authorize(
+        self, client: AsyncClient, user: User, **body: str | None
+    ) -> httpx.Response:
+        return await client.post(
+            AUTHORIZE_URL,
+            json={"application_key": "tamiyo_scroll", **body},
+            headers=_user_headers(user),
+        )
+
+    @pytest.mark.parametrize(
+        "role", [UserRole.user, UserRole.moderator, UserRole.ml_developer]
+    )
+    async def test_returns_app_url_without_code(
+        self, client: AsyncClient, db_session, apps, role
+    ):
+        user = await _make_user(db_session, role)
+        resp = await self._authorize(client, user)
+        assert resp.status_code == 200
+        assert resp.json() == {"redirect_url": "https://tamiyo.test/"}
+        rows = (await db_session.execute(select(SsoHandoffCode))).scalars().all()
+        assert rows == []
+
+    async def test_state_is_optional_and_ignored(
+        self, client: AsyncClient, apps, ml_user
+    ):
+        resp = await self._authorize(client, ml_user, state="st-123")
+        assert resp.status_code == 200
+        assert resp.json()["redirect_url"] == "https://tamiyo.test/"
+
+    @pytest.mark.parametrize(
+        "next_path",
+        ["/tracker", "/team/ABC?tab=decks", "/decklist#mainboard", "/@evil.test"],
+    )
+    async def test_same_origin_next_is_kept(
+        self, client: AsyncClient, apps, ml_user, next_path
+    ):
+        resp = await self._authorize(client, ml_user, next=next_path)
+        assert resp.status_code == 200
+        assert resp.json()["redirect_url"] == f"https://tamiyo.test{next_path}"
+
+    @pytest.mark.parametrize(
+        "next_path",
+        [
+            "https://evil.test/",
+            "//evil.test/",
+            "/\\evil.test/",
+            "evil.test",
+            "javascript:alert(1)",
+            "/tracker\r\nSet-Cookie: x=1",
+            "",
+        ],
+    )
+    async def test_other_next_falls_back_to_root(
+        self, client: AsyncClient, apps, ml_user, next_path
+    ):
+        resp = await self._authorize(client, ml_user, next=next_path)
+        assert resp.status_code == 200
+        assert resp.json()["redirect_url"] == "https://tamiyo.test/"
+
+    async def test_next_too_long_is_422(self, client: AsyncClient, apps, ml_user):
+        resp = await self._authorize(client, ml_user, next="/" + "a" * 2048)
+        assert resp.status_code == 422
+
+    async def test_requires_user_token(self, client: AsyncClient, apps):
+        resp = await client.post(
+            AUTHORIZE_URL, json={"application_key": "tamiyo_scroll"}
+        )
+        assert resp.status_code == 401
+
+    async def test_inactive_application_is_404(
+        self, client: AsyncClient, db_session, apps, ml_user
+    ):
+        apps["session"].is_active = False
+        await db_session.commit()
+        resp = await self._authorize(client, ml_user)
+        assert resp.status_code == 404
+
+    async def test_role_restriction_still_applies(
+        self, client: AsyncClient, db_session, apps
+    ):
+        apps["session"].is_role_restricted = True
+        apps["session"].min_role = UserRole.moderator
+        await db_session.commit()
+        user = await _make_user(db_session, UserRole.user)
+        resp = await self._authorize(client, user)
+        assert resp.status_code == 403
 
 
 # ---------------------------------------------------------------------------

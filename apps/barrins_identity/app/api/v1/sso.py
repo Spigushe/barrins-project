@@ -1,6 +1,7 @@
 """Goblin Guide SSO handoff routes (ADR-21).
 
-- `POST /sso/authorize` — signed-in user (Goblin Guide) → code + redirect.
+- `POST /sso/authorize` — signed-in user (Goblin Guide) → redirect: with a
+  code (`code` mode) or straight back to the app (`session` mode).
 - `POST /sso/token`     — application gate (service token) → app session.
 - `POST /sso/refresh`   — application gate (service token) → renewed session.
 
@@ -47,6 +48,11 @@ def _to_http(err: sso.SsoError) -> HTTPException:
         return _ACCESS_DENIED
     if isinstance(err, sso.SsoWrongApplication):
         return _WRONG_APPLICATION
+    if isinstance(err, sso.SsoStateRequired):
+        return HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="This application requires a state.",
+        )
     if isinstance(err, sso.SsoApplicationNotFound):
         return HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -61,16 +67,19 @@ async def authorize(
     user: CurrentUser,
     session: DatabaseSession,
 ) -> SsoAuthorizeResponse:
-    """Issue a single-use handoff code for the caller and an application.
+    """Send the caller to an application, after checking they may open it.
 
     User access token required. `404` if the application is unknown,
-    inactive, or has no registered SSO callback; `403` if the caller's role
-    is below the application's `min_role`. The returned `redirect_url` is
-    the application's registered callback with `code` and `state` added.
+    inactive, or not reachable through SSO; `422` if a `code`-mode
+    application is asked for without `state`; `403` if the caller's role is
+    below the application's `min_role`. The returned `redirect_url` is, in
+    `code` mode, the application's registered callback with a single-use
+    `code` and `state` added; in `session` mode, the application's `url`
+    followed by `next` (same-origin paths only, else `/`), with no code.
     """
     try:
         redirect_url = await sso.authorize(
-            session, user, payload.application_key, payload.state
+            session, user, payload.application_key, payload.state, payload.next
         )
     except sso.SsoError as err:
         raise _to_http(err) from err
