@@ -134,8 +134,9 @@ export const applicationListSchema = z.array(applicationSchema)
 
 /**
  * `POST /api/v1/sso/authorize` → where to send the browser next (ADR-21).
- * Identity builds `redirect_url` from the application's registered SSO
- * callback (code + state appended); the SPA navigates to it as-is and never
+ * Identity builds `redirect_url` from the application's row — its registered
+ * SSO callback with code + state appended (`code` mode), or its own URL plus
+ * `next` (`session` mode); the SPA navigates to it as-is and never
  * assembles a redirect itself. Only http(s) is accepted, so a tampered
  * response can't turn into a `javascript:` navigation.
  */

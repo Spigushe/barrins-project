@@ -54,32 +54,46 @@ function Notice({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
+function IncompleteLink() {
+  return (
+    <Notice title="This sign-in link is incomplete">
+      <p style={{ margin: 0, fontSize: 13.5 }}>
+        Open the application again from its own address to start over.
+      </p>
+    </Notice>
+  )
+}
+
 /**
- * `/sso?app=<key>&state=<state>` — the Goblin Guide side of the SSO handoff
- * (ADR-21). A gated application's gate sends the browser here; once signed in
- * (`RequireAuth` bounces through `/login?next=` first), this asks identity for
- * a single-use code and follows the redirect identity returns. Whether the
- * user may open the application is decided by identity, never here: a `403`
- * just renders the denial.
+ * `/sso?app=<key>&state=<state>` (a gated app's gate, ADR-21) or
+ * `/sso?app=<key>&next=<path>` (an SPA such as Tamiyo Scroll, ADR-21 phase 2)
+ * — Goblin Guide's side of the SSO. Once signed in (`RequireAuth` bounces
+ * through `/login?next=` first), this passes `state` / `next` on to identity
+ * and follows the redirect identity returns: a gate callback with a
+ * single-use code, or the application itself. Which of the two applies, and
+ * whether the user may open the application, is decided by identity, never
+ * here: a `403` just renders the denial, a `422` (a gate's link without its
+ * `state`) the incomplete-link notice.
  */
 export function SsoRoute() {
   const [params] = useSearchParams()
   const appKey = params.get('app') ?? ''
-  const state = params.get('state') ?? ''
+  const state = params.get('state') ?? undefined
+  const next = params.get('next') ?? undefined
   const authorize = useSsoAuthorize()
   const { mutate } = authorize
   const applications = useApplications()
-  // Each call mints a fresh code: fire once per visit (StrictMode re-runs
-  // effects on mount, but keeps this ref).
+  // A code-mode call mints a fresh code: fire once per visit (StrictMode
+  // re-runs effects on mount, but keeps this ref).
   const started = useRef(false)
   const linkIsValid = appKey !== '' && state !== ''
 
   const start = useCallback(() => {
     mutate(
-      { applicationKey: appKey, state },
+      { applicationKey: appKey, state, next },
       { onSuccess: ({ redirect_url }) => leaveTo(redirect_url) },
     )
-  }, [mutate, appKey, state])
+  }, [mutate, appKey, state, next])
 
   useEffect(() => {
     if (!linkIsValid || started.current) return
@@ -87,18 +101,11 @@ export function SsoRoute() {
     start()
   }, [linkIsValid, start])
 
-  if (!linkIsValid) {
-    return (
-      <Notice title="This sign-in link is incomplete">
-        <p style={{ margin: 0, fontSize: 13.5 }}>
-          Open the application again from its own address to start over.
-        </p>
-      </Notice>
-    )
-  }
+  if (!linkIsValid) return <IncompleteLink />
 
   if (authorize.isError) {
     const status = authorize.error instanceof IdentityError ? authorize.error.status : 0
+    if (status === 422) return <IncompleteLink />
     const appName =
       applications.data?.find((app) => app.key === appKey)?.name ?? 'this application'
 

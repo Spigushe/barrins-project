@@ -891,25 +891,68 @@ describe('ssoAuthorize (ADR-21)', () => {
       fetchImpl,
     })
 
-    await expect(client.ssoAuthorize('karn_jupyter', 'st-1')).resolves.toEqual({
-      redirect_url: REDIRECT,
-    })
+    await expect(client.ssoAuthorize('karn_jupyter', { state: 'st-1' })).resolves.toEqual(
+      {
+        redirect_url: REDIRECT,
+      },
+    )
   })
 
-  it.each([403, 404])('throws IdentityError carrying the %i status', async (status) => {
+  it('sends next and no state for a session-mode app (phase 2)', async () => {
     store.set(PAIR)
-    const fetchImpl = vi.fn(async () => json({ detail: 'no' }, status))
+    const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
+      expect(JSON.parse(String(init?.body))).toEqual({
+        application_key: 'tamiyo_scroll',
+        next: '/tracker',
+      })
+      return json({ redirect_url: 'https://tamiyo.test/tracker' })
+    })
     const client = createIdentityClient({
       serviceUrl: SERVICE_URL,
       tokenStore: store,
       fetchImpl,
     })
 
-    await expect(client.ssoAuthorize('karn_jupyter', 's')).rejects.toMatchObject({
-      name: 'IdentityError',
-      status,
-    })
+    await expect(
+      client.ssoAuthorize('tamiyo_scroll', { next: '/tracker' }),
+    ).resolves.toEqual({ redirect_url: 'https://tamiyo.test/tracker' })
   })
+
+  it('sends only the application key when nothing else is given', async () => {
+    store.set(PAIR)
+    const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
+      expect(JSON.parse(String(init?.body))).toEqual({ application_key: 'tamiyo_scroll' })
+      return json({ redirect_url: 'https://tamiyo.test/' })
+    })
+    const client = createIdentityClient({
+      serviceUrl: SERVICE_URL,
+      tokenStore: store,
+      fetchImpl,
+    })
+
+    await client.ssoAuthorize('tamiyo_scroll')
+    expect(fetchImpl).toHaveBeenCalledOnce()
+  })
+
+  it.each([403, 404, 422])(
+    'throws IdentityError carrying the %i status',
+    async (status) => {
+      store.set(PAIR)
+      const fetchImpl = vi.fn(async () => json({ detail: 'no' }, status))
+      const client = createIdentityClient({
+        serviceUrl: SERVICE_URL,
+        tokenStore: store,
+        fetchImpl,
+      })
+
+      await expect(
+        client.ssoAuthorize('karn_jupyter', { state: 's' }),
+      ).rejects.toMatchObject({
+        name: 'IdentityError',
+        status,
+      })
+    },
+  )
 
   it.each(['javascript:alert(1)', 'not a url', 'ftp://karn.test/x'])(
     'rejects a non-http(s) redirect_url (%s)',
@@ -922,7 +965,7 @@ describe('ssoAuthorize (ADR-21)', () => {
         fetchImpl,
       })
 
-      await expect(client.ssoAuthorize('karn_jupyter', 's')).rejects.toThrow()
+      await expect(client.ssoAuthorize('karn_jupyter', { state: 's' })).rejects.toThrow()
     },
   )
 })

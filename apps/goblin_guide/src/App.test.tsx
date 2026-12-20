@@ -497,13 +497,58 @@ describe('<App> — /sso handoff (ADR-21)', () => {
     expect(authorizeCalls(fetchImpl)).toHaveLength(2)
   })
 
-  it('rejects an incomplete link without calling identity', async () => {
-    const fetchImpl = signedIn(() => jsonResponse({ redirect_url: REDIRECT }))
+  it.each(['/sso?state=st-1', '/sso?app=karn_jupyter&state='])(
+    'rejects an incomplete link without calling identity (%s)',
+    async (path) => {
+      const fetchImpl = signedIn(() => jsonResponse({ redirect_url: REDIRECT }))
+      renderApp(path, fetchImpl, true)
+
+      expect(
+        await screen.findByRole('heading', { name: 'This sign-in link is incomplete' }),
+      ).toBeInTheDocument()
+      expect(authorizeCalls(fetchImpl)).toHaveLength(0)
+    },
+  )
+
+  it('shows the incomplete-link notice when identity wants a state (422)', async () => {
+    const fetchImpl = signedIn((init) => {
+      expect(JSON.parse(String(init?.body))).toEqual({ application_key: 'karn_jupyter' })
+      return jsonResponse({ detail: 'This application requires a state.' }, 422)
+    })
     renderApp('/sso?app=karn_jupyter', fetchImpl, true)
 
     expect(
       await screen.findByRole('heading', { name: 'This sign-in link is incomplete' }),
     ).toBeInTheDocument()
-    expect(authorizeCalls(fetchImpl)).toHaveLength(0)
+    expect(leaveTo).not.toHaveBeenCalled()
+  })
+
+  it('passes next on for a session-mode app and follows the returned redirect', async () => {
+    const fetchImpl = signedIn((init) => {
+      expect(JSON.parse(String(init?.body))).toEqual({
+        application_key: 'tamiyo_scroll',
+        next: '/team/ABC?tab=decks',
+      })
+      return jsonResponse({ redirect_url: 'https://tamiyo.test/team/ABC?tab=decks' })
+    })
+    renderApp(
+      `/sso?app=tamiyo_scroll&next=${encodeURIComponent('/team/ABC?tab=decks')}`,
+      fetchImpl,
+      true,
+    )
+
+    await waitFor(() =>
+      expect(leaveTo).toHaveBeenCalledWith('https://tamiyo.test/team/ABC?tab=decks'),
+    )
+    expect(authorizeCalls(fetchImpl)).toHaveLength(1)
+  })
+
+  it('keeps next through the login bounce', async () => {
+    const sso = `/sso?app=tamiyo_scroll&next=${encodeURIComponent('/tracker')}`
+    renderApp(sso, vi.fn())
+    expect(
+      await screen.findByRole('heading', { name: "Barrin's Identity" }),
+    ).toBeInTheDocument()
+    expect(new URLSearchParams(window.location.search).get('next')).toBe(sso)
   })
 })

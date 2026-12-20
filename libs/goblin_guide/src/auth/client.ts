@@ -166,13 +166,26 @@ export interface IdentityClient {
    */
   revokeServiceAccount: (clientId: string) => Promise<void>
   /**
-   * `POST /api/v1/sso/authorize` — Goblin Guide SSO handoff (ADR-21). Asks
-   * identity for a single-use code for `applicationKey` and returns the
-   * redirect to that application's registered callback. Requires a session.
-   * `403` (role below the app's `min_role`) and `404` (unknown app, or one
-   * not available through SSO) → `IdentityError`.
+   * `POST /api/v1/sso/authorize` — Goblin Guide SSO (ADR-21). Returns where
+   * identity says to send the browser for `applicationKey`: its gate's
+   * callback with a single-use code (`code` mode, needs `state`), or the
+   * application itself, at `next` (`session` mode). Which mode applies is
+   * identity's decision. Requires a session. `403` (role below the app's
+   * `min_role`), `404` (unknown app, or one not available through SSO) and
+   * `422` (`state` missing for a `code`-mode app) → `IdentityError`.
    */
-  ssoAuthorize: (applicationKey: string, state: string) => Promise<SsoAuthorizeResponse>
+  ssoAuthorize: (
+    applicationKey: string,
+    options?: SsoAuthorizeOptions,
+  ) => Promise<SsoAuthorizeResponse>
+}
+
+/** What the visiting link carried to `/sso`, passed on to identity as-is. */
+export interface SsoAuthorizeOptions {
+  /** The gate's opaque `state` (`code` mode). */
+  state?: string
+  /** Path to return to on the application (`session` mode). */
+  next?: string
 }
 
 export interface IdentityClientOptions {
@@ -466,11 +479,12 @@ export function createIdentityClient(options: IdentityClientOptions): IdentityCl
 
   async function ssoAuthorize(
     applicationKey: string,
-    state: string,
+    options: SsoAuthorizeOptions = {},
   ): Promise<SsoAuthorizeResponse> {
     const response = await authedJson('/api/v1/sso/authorize', 'POST', {
       application_key: applicationKey,
-      state,
+      ...(options.state === undefined ? {} : { state: options.state }),
+      ...(options.next === undefined ? {} : { next: options.next }),
     })
     if (!response.ok) {
       throw new IdentityError(response.status, await readDetail(response))

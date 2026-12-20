@@ -298,12 +298,15 @@ export function useRevokeServiceAccount(): UseMutationResult<void, Error, string
 
 export interface SsoAuthorizeVariables {
   applicationKey: string
-  state: string
+  /** The gate's opaque `state` (`code` mode). */
+  state?: string
+  /** Path to return to on the application (`session` mode). */
+  next?: string
 }
 
 /**
- * `POST /api/v1/sso/authorize` — Goblin Guide SSO handoff (ADR-21). A
- * mutation, not a query: every call issues a fresh single-use code, so it
+ * `POST /api/v1/sso/authorize` — Goblin Guide SSO (ADR-21). A mutation, not
+ * a query: in `code` mode every call issues a fresh single-use code, so it
  * must never be cached or retried automatically.
  */
 export function useSsoAuthorize(): UseMutationResult<
@@ -313,7 +316,7 @@ export function useSsoAuthorize(): UseMutationResult<
 > {
   const { client } = useIdentityContext()
   return useMutation({
-    mutationFn: ({ applicationKey, state }: SsoAuthorizeVariables) =>
-      client.ssoAuthorize(applicationKey, state),
+    mutationFn: ({ applicationKey, state, next }: SsoAuthorizeVariables) =>
+      client.ssoAuthorize(applicationKey, { state, next }),
   })
 }

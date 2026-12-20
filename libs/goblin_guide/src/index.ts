@@ -33,6 +33,7 @@ export type {
   SignupInput,
   AccountUpdateInput,
   ServiceAccountCreateInput,
+  SsoAuthorizeOptions,
 } from './auth/client'
 export { createMemoryTokenStore } from './auth/tokenStore'
 export type { TokenStore } from './auth/tokenStore'
