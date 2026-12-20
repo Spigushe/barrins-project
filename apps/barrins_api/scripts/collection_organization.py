@@ -15,6 +15,11 @@ script -- only adding a new `BinderScheme` entry.
   further split by color identity).
 - `gold3`: Binder 1 White/Blue/Black, Binder 2 Red/Green/Gold
   (multicolor), Binder 3 Colorless/Lands/Tokens.
+- `gold4`: Binder 1 White/Blue, Binder 2 Black/Red/Green, Binder 3
+  Colorless/Gold/Token, Binder 4 Lands only -- ordered Fetch, Bicolor
+  (per guild pair), 3+/Any-color, Colorless, mono-color pages, then one
+  dedicated page per basic land type and one per its Snow-Covered
+  counterpart.
 
 Data source: a Moxfield "Haves" CSV export, read by default from the most
 recent `moxfield_haves_*.csv` file in `scripts/input/` (see
@@ -40,6 +45,7 @@ import asyncio
 import csv
 import itertools
 import json
+import re
 import sys
 from collections import defaultdict
 from collections.abc import Callable
@@ -113,6 +119,23 @@ BINDER3_TRIPLES: tuple[str, ...] = tuple(
 BINDER3_MANY_COLORS = "4+ Colors"
 BINDER_TOKEN_PAGES = 2
 
+# Fetch lands search a library for a land card by name/type rather than
+# producing mana directly. Two common wordings need matching: "Search your
+# library for a basic land card" (Evolving Wilds, Fabled Passage) and
+# "Search your library for a[n] Island or Swamp card" (the Onslaught/
+# Zendikar-style true fetches, which name basic land types instead of
+# saying "land"). Both always end in "..., then shuffle" after putting the
+# card onto the battlefield/into hand, which is distinctive enough to match
+# without a maintained card-name list. "Any color" lands (e.g. Command
+# Tower) print no colored mana symbols of their own, so MTGJSON gives them
+# an empty `color_identity` -- indistinguishable from a Colorless land
+# without this text check.
+FETCH_LAND_PATTERN = re.compile(
+    r"search your library for an?\s.*?card.*?(?:battlefield|hand).*?shuffle",
+    re.IGNORECASE | re.DOTALL,
+)
+ANY_COLOR_PATTERN = re.compile(r"\bany color\b", re.IGNORECASE)
+
 
 @dataclass(frozen=True)
 class CollectionRow:
@@ -143,6 +166,9 @@ class MatchedCard:
     mana_value: float | None
     color_identity: tuple[str, ...]
     match_method: str
+    #: Oracle text, only needed by the `gold4` scheme's land classifier
+    #: (fetch-land / any-color detection) -- every other scheme ignores it.
+    text: str | None = None
 
 
 @dataclass(frozen=True)
@@ -290,6 +316,7 @@ def _to_matched_card(card: Card, match_method: str) -> MatchedCard:
         mana_value=card.mana_value,
         color_identity=tuple(card.color_identity),
         match_method=match_method,
+        text=card.text,
     )
 
 
@@ -597,9 +624,160 @@ GOLD3_SCHEME = BinderScheme(
 )
 
 
+# --- gold4 scheme ------------------------------------------------------
+#
+# Binder 1/2 split like classic4 (W/U, then B/R/G). Binder 3 collapses all
+# multicolor into a single "Gold" block (no per-pair/per-triple split) next
+# to Colorless spells and Token. Binder 4 is Lands-only, ordered by land
+# function/color-count rather than plain color identity: Fetch first (they
+# hold no colors of their own), then Bicolor split per guild pair (matching
+# classic4's granularity), then 3-or-more-color lands together with
+# any-color lands (e.g. Command Tower, which MTGJSON gives an empty
+# `color_identity` -- see `ANY_COLOR_PATTERN`), then Colorless, then
+# mono-color lands (5 pages, non-basic), then Basic and Snow Basic each
+# split into one dedicated fixed page per land type (Plains, Island,
+# Swamp, Mountain, Forest -- and the Snow-Covered counterpart of each).
+
+
+def _classify_binder1_gold4(card: MatchedCard) -> str:
+    return "W" if "W" in card.color_identity else "U"
+
+
+def _classify_binder2_gold4(card: MatchedCard) -> str:
+    colors = set(card.color_identity)
+    for color in ("B", "R", "G"):
+        if color in colors:
+            return color
+    raise AssertionError(f"gold4 Binder 2 card with no B/R/G color: {card.name!r}")
+
+
+def _classify_binder3_gold4(card: MatchedCard) -> str:
+    if "Token" in card.types:
+        return "Token"
+    return "Gold" if len(card.color_identity) >= 2 else "Colorless"
+
+
+def _assign_binder_gold4(card: MatchedCard) -> int:
+    """Binder 4 for Land (overrides color); Token/Gold/Colorless spells to
+    Binder 3; else mono-colored cards split between Binder 1 (W/U) and
+    Binder 2 (B/R/G), same as classic4.
+    """
+    if "Land" in card.types:
+        return 4
+    if "Token" in card.types:
+        return 3
+
+    color_set = set(card.color_identity)
+    if len(color_set) >= 2 or not color_set:
+        return 3  # Gold or colorless spell
+    if color_set <= {"W", "U"}:
+        return 1
+    if color_set <= {"B", "R", "G"}:
+        return 2
+    return 3
+
+
+def _is_fetch_land(card: MatchedCard) -> bool:
+    return bool(card.text) and FETCH_LAND_PATTERN.search(card.text) is not None
+
+
+def _produces_any_color(card: MatchedCard) -> bool:
+    return bool(card.text) and ANY_COLOR_PATTERN.search(card.text) is not None
+
+
+BINDER4_MONO_LABEL: dict[str, str] = {color: f"Mono {color}" for color in FIVE_COLORS}
+
+#: The 5 basic land type names -- each gets its own dedicated Binder 4
+#: page (see `GOLD4_SCHEME`), and so does its Snow-Covered counterpart.
+BASIC_LAND_NAMES: tuple[str, ...] = ("Plains", "Island", "Swamp", "Mountain", "Forest")
+BASIC_LABEL: dict[str, str] = {name: f"Basic: {name}" for name in BASIC_LAND_NAMES}
+SNOW_BASIC_LABEL: dict[str, str] = {
+    f"Snow-Covered {name}": f"Snow Basic: {name}" for name in BASIC_LAND_NAMES
+}
+
+
+def _classify_binder4_gold4(card: MatchedCard) -> str:
+    if card.name in BASIC_LABEL:
+        return BASIC_LABEL[card.name]
+    if card.name in SNOW_BASIC_LABEL:
+        return SNOW_BASIC_LABEL[card.name]
+
+    if _is_fetch_land(card):
+        return "Fetch"
+
+    colors = frozenset(card.color_identity)
+    if len(colors) >= 3 or _produces_any_color(card):
+        return BINDER3_MANY_COLORS
+    if len(colors) == 2:
+        return _color_label(colors)
+    if not colors:
+        return "Colorless"
+    return BINDER4_MONO_LABEL[next(iter(colors))]
+
+
+GOLD4_SCHEME = BinderScheme(
+    name="gold4",
+    description=(
+        "Binder 1 White/Blue, Binder 2 Black/Red/Green, Binder 3 "
+        "Colorless/Gold/Token, Binder 4 Lands (Fetch, Bicolor per pair, "
+        "3+/Any, Colorless, mono-color, one page per Basic and Snow Basic "
+        "land type)."
+    ),
+    assign_binder=_assign_binder_gold4,
+    binders=(
+        BinderDef(
+            1,
+            "White/Blue",
+            _classify_binder1_gold4,
+            (Subgroup("W"), Subgroup("U")),
+        ),
+        BinderDef(
+            2,
+            "Black/Red/Green",
+            _classify_binder2_gold4,
+            (Subgroup("B"), Subgroup("R"), Subgroup("G")),
+        ),
+        BinderDef(
+            3,
+            "Colorless/Gold/Token",
+            _classify_binder3_gold4,
+            (
+                Subgroup("Colorless", weight=3),
+                Subgroup("Gold", weight=10),
+                Subgroup("Token", fixed_pages=BINDER_TOKEN_PAGES),
+            ),
+        ),
+        BinderDef(
+            4,
+            "Lands",
+            _classify_binder4_gold4,
+            (
+                Subgroup("Fetch", weight=2),
+                *(Subgroup(label, weight=2) for label in BINDER3_PAIRS),
+                Subgroup(BINDER3_MANY_COLORS, weight=3),
+                Subgroup("Colorless", weight=3),
+                *(
+                    Subgroup(BINDER4_MONO_LABEL[color], weight=1)
+                    for color in FIVE_COLORS
+                ),
+                *(
+                    Subgroup(BASIC_LABEL[name], fixed_pages=1)
+                    for name in BASIC_LAND_NAMES
+                ),
+                *(
+                    Subgroup(label, fixed_pages=1)
+                    for label in SNOW_BASIC_LABEL.values()
+                ),
+            ),
+        ),
+    ),
+)
+
+
 SCHEMES: dict[str, BinderScheme] = {
     CLASSIC4_SCHEME.name: CLASSIC4_SCHEME,
     GOLD3_SCHEME.name: GOLD3_SCHEME,
+    GOLD4_SCHEME.name: GOLD4_SCHEME,
 }
 
 
