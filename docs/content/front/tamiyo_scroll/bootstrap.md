@@ -188,6 +188,13 @@ here — see `App.tsx` for the authoritative current list.
 
 `ProtectedRoute` redirects to `/login` if there's no valid `access_token`.
 
+Since ADR-21 phase 2, `/login`, `/signup` and `/forgot-password` render no
+form: they send the visitor, silently, to Goblin Guide
+`/sso?app=tamiyo_scroll&next=<path>`, which signs them in and sends them back;
+`/verify-email` and `/reset-password` forward e-mailed links to Goblin Guide's
+routes of the same name, query included. `/` stays the pre-sign-in screen
+("Log in" / "Try the demo"), and logging out returns there.
+
 ---
 
 ## Backend endpoint → frontend hook mapping
@@ -258,12 +265,14 @@ depending on the environment where `barrins_api` actually runs.
 ### 4. Standalone-app addresses in development
 
 `.env.example` also carries `VITE_IDENTITY_SERVICE_URL=http://localhost:8001`
-(the identity service the login / signup / reset UI calls directly since the
-ADR-20 cutover) and `VITE_GOBLIN_GUIDE_URL=http://localhost:5175` (the
-standalone Goblin Guide app the settings popup's "Manage my account" button
-navigates to for full account management, same tab, with a `return_to` back to
-Tamiyo Scroll). Both are set automatically per environment by
-`ops/my-server/tamiyo_scroll.yml` at build time; adjust the `.env` values to
+(the identity service Tamiyo Scroll calls directly since the ADR-20 cutover:
+session restore, current user, logout) and
+`VITE_GOBLIN_GUIDE_URL=http://localhost:5175` (the standalone Goblin Guide app:
+sign-in, signup and password reset since ADR-21 phase 2, and the settings
+popup's "Manage my account" button for full account management, same tab, with
+a `return_to` back to Tamiyo Scroll). Both are set automatically per
+environment by `ops/my-server/tamiyo_scroll.yml` at build time; adjust the
+`.env` values to
 wherever those services actually run in local dev.
 
 ---

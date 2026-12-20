@@ -1,15 +1,18 @@
-import { render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { AppShell } from './AppShell'
 
 let activePersonalDeckId: string | null = null
 let currentUser:
-  | { display_name: string | null; email: string; username?: string }
-  | undefined = undefined
+  { display_name: string | null; email: string; username?: string } | undefined =
+  undefined
+
+const logout = vi.fn(async () => {})
 
 vi.mock('@barrins/goblin-guide', () => ({
-  useLogout: () => ({ mutateAsync: vi.fn() }),
+  useLogout: () => ({ mutateAsync: logout }),
   useCurrentUser: () => ({ data: currentUser }),
 }))
 
@@ -106,5 +109,36 @@ describe('AppShell welcome message', () => {
     currentUser = undefined
     renderAppShell()
     expect(screen.queryByText(/Welcome,/)).not.toBeInTheDocument()
+  })
+})
+
+describe('AppShell logout', () => {
+  it('signs out, then returns to the pre-sign-in screen (/), not /login', async () => {
+    activePersonalDeckId = 'deck-1'
+    currentUser = { display_name: 'Jace', email: 'jace@example.com' }
+    render(
+      <MemoryRouter initialEntries={['/tracker']}>
+        <Routes>
+          <Route
+            path="/tracker"
+            element={
+              <AppShell>
+                <div>page content</div>
+              </AppShell>
+            }
+          />
+          <Route path="/" element={<div>pre-sign-in screen</div>} />
+          <Route path="/login" element={<div>login redirect</div>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Log out' }))
+
+    await waitFor(() =>
+      expect(screen.getByText('pre-sign-in screen')).toBeInTheDocument(),
+    )
+    expect(logout).toHaveBeenCalledOnce()
+    expect(screen.queryByText('login redirect')).not.toBeInTheDocument()
   })
 })

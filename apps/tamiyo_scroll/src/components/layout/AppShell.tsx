@@ -33,7 +33,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   async function handleLogout() {
     await logout.mutateAsync()
-    navigate('/login')
+    // Back to the pre-sign-in screen (sign in / try the demo), not to
+    // /login, which would leave for Goblin Guide straight away.
+    navigate('/')
   }
 
   return (

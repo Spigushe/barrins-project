@@ -12,11 +12,7 @@ import { AppShell } from '@/components/layout/AppShell'
 import { ProtectedRoute } from '@/components/layout/ProtectedRoute'
 import { SessionBootSplash } from '@/components/layout/SessionBootSplash'
 import { Button } from '@/components/ui/button'
-import { LoginRoute } from '@/pages/LoginRoute'
-import { SignupRoute } from '@/pages/SignupRoute'
-import { VerifyEmailRoute } from '@/pages/VerifyEmailRoute'
-import { ForgotPasswordRoute } from '@/pages/ForgotPasswordRoute'
-import { ResetPasswordRoute } from '@/pages/ResetPasswordRoute'
+import { GoblinGuidePathRedirect, SignInRedirect } from '@/pages/GoblinGuideRedirect'
 import { MetagameTab } from '@/pages/MetagameTab'
 import { SessionsTab } from '@/pages/SessionsTab'
 import { SuiviBo3Tab } from '@/pages/SuiviBo3Tab'
@@ -39,8 +35,8 @@ function RootRedirect() {
     return <Navigate to="/tracker" replace />
   }
 
-  // Unauthenticated: offer the demo (S7) alongside the login page, instead
-  // of redirecting straight to /login.
+  // Unauthenticated: offer the demo (S7) alongside signing in, instead of
+  // redirecting straight to /login (which leaves for Goblin Guide, ADR-21).
   return (
     <div className="flex min-h-svh flex-col items-center justify-center gap-4 px-4 text-center">
       <h1 className="text-xl font-extrabold text-foreground">Tamiyo Scroll</h1>
@@ -76,11 +72,13 @@ function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<RootRedirect />} />
-        <Route path="/login" element={<LoginRoute />} />
-        <Route path="/signup" element={<SignupRoute />} />
-        <Route path="/verify-email" element={<VerifyEmailRoute />} />
-        <Route path="/forgot-password" element={<ForgotPasswordRoute />} />
-        <Route path="/reset-password" element={<ResetPasswordRoute />} />
+        {/* Sign-in lives in Goblin Guide (ADR-21 phase 2); these paths stay
+            as redirects so bookmarks and e-mailed links keep working. */}
+        <Route path="/login" element={<SignInRedirect />} />
+        <Route path="/signup" element={<SignInRedirect />} />
+        <Route path="/forgot-password" element={<SignInRedirect />} />
+        <Route path="/verify-email" element={<GoblinGuidePathRedirect />} />
+        <Route path="/reset-password" element={<GoblinGuidePathRedirect />} />
         <Route path="/demo" element={<DemoPage />} />
 
         <Route
