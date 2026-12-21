@@ -13,6 +13,8 @@ MTGTop8) that for Duel Commander tournaments, the `sideboard` board of
 partner pair -- since Commander has no traditional sideboard zone.
 """
 
+import heapq
+import itertools
 import uuid
 from collections.abc import Sequence
 from datetime import date as date_type
@@ -24,7 +26,7 @@ from dc_calendar.windowing import (
     banlist_period_window,
     rolling_30d_window,
 )
-from sqlalchemy import and_, exists, func, or_, select, tuple_
+from sqlalchemy import and_, case, distinct, exists, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -57,6 +59,15 @@ _BUCKET_DAYS = 7
 #: cards are included; 60 keeps the table to what's actually "staple"
 #: without an unbounded response.
 _TOP_STAPLES = 60
+
+#: `list_staples` loads `mj_cards` rows for this many candidate names per
+#: round trip, so the ORM rows held at once stay bounded whatever the
+#: window or the caller's thresholds (see `_staple_rows`).
+_STAPLES_RESOLVE_BATCH = 200
+
+#: Names per `IN (...)` list when resolving canonical names to whole-card
+#: names -- two bind parameters each, well under asyncpg's 32767 cap.
+_NAME_LOOKUP_BATCH = 1000
 
 #: A card only counts as a "staple" if played in at least this fraction of
 #: the pooled decks -- below this it's just a played card, not a defining
@@ -284,8 +295,8 @@ def _sideboard_card_exists(*extra: ColumnElement[bool]) -> ColumnElement[bool]:
 
     `.correlate(BSDeck)` pins auto-correlation to exactly that table --
     required once a caller's outer query *also* selects from
-    `BSDeckCard` (`list_staples`'s `card_rows` query does, joining
-    `BSDeckCard` to `BSDeck`): without it, SQLAlchemy's default
+    `BSDeckCard` (`list_staples`' mainboard queries do, filtering
+    `BSDeckCard` against `BSDeck`): without it, SQLAlchemy's default
     auto-correlation matches the inner `BSDeckCard` against the outer
     one too and strips it from this EXISTS's own FROM, leaving it with
     none at all."""
@@ -706,6 +717,10 @@ async def list_trending_commanders(
     return CommanderTrendsResponse(window=window_out, series=series)
 
 
+def _staple_percentage(deck_count: int, decks_considered: int) -> float:
+    return round(deck_count / decks_considered * 100, 1)
+
+
 def _staple_row(
     name: str, match: Card | None, deck_count: int, decks_considered: int
 ) -> StapleRow:
@@ -718,8 +733,177 @@ def _staple_row(
         text=match.text if match is not None else None,
         keywords=match.keywords if match is not None else [],
         deck_count=deck_count,
-        percentage=round(deck_count / decks_considered * 100, 1),
+        percentage=_staple_percentage(deck_count, decks_considered),
     )
+
+
+async def _whole_card_names(
+    session: AsyncSession, canonical_names: set[str]
+) -> dict[str, str]:
+    """`{canonical name: mj_cards.name}` for every `resolve_card_name`
+    result that `mj_cards` holds. A canonical name can be one face's name
+    ("Fire"); staples count the whole card ("Fire // Ice"), the same key
+    `resolved_cards`' `match.name` gives. Columns only, and chunked so no
+    `IN (...)` list nears asyncpg's bind-parameter cap."""
+    whole: dict[str, str] = {}
+    for chunk in itertools.batched(
+        sorted(canonical_names), _NAME_LOOKUP_BATCH, strict=False
+    ):
+        wanted = set(chunk)
+        rows = (
+            await session.execute(
+                select(Card.name, Card.face_name)
+                .where(or_(Card.name.in_(wanted), Card.face_name.in_(wanted)))
+                .distinct()
+            )
+        ).all()
+        for name, _ in rows:
+            if name in wanted:
+                whole.setdefault(name, name)
+        for name, face_name in rows:
+            if face_name in wanted:
+                whole.setdefault(face_name, name)
+    return whole
+
+
+async def _cards_by_name(
+    session: AsyncSession, names: Sequence[str]
+) -> dict[str, Card]:
+    """One `mj_cards` row per name (an arbitrary printing, same as
+    `resolved_cards`: `type_line`/`cmc` don't vary across printings)."""
+    matches = (
+        (await session.execute(select(Card).where(Card.name.in_(names))))
+        .scalars()
+        .all()
+    )
+    by_name: dict[str, Card] = {}
+    for match in matches:
+        by_name.setdefault(match.name, match)
+    return by_name
+
+
+async def _merged_deck_counts(
+    session: AsyncSession,
+    raw_names_by_name: dict[str, list[str]],
+    pooled_mainboard_lines: Sequence[ColumnElement[bool]],
+) -> dict[str, int]:
+    """Distinct pooled decks per staple name, for names spelled more than
+    one way in `bs_deck_cards`. Summing each spelling's count would count
+    twice a deck listing two spellings of the same card, so the spellings
+    are mapped back to their name in SQL and counted together."""
+    if not raw_names_by_name:
+        return {}
+    name_by_raw = {
+        raw: name for name, raws in raw_names_by_name.items() for raw in raws
+    }
+    keyed = (
+        select(
+            case(name_by_raw, value=BSDeckCard.card_name).label("staple_name"),
+            BSDeckCard.deck_id,
+        )
+        .where(*pooled_mainboard_lines, BSDeckCard.card_name.in_(name_by_raw))
+        .subquery()
+    )
+    rows = await session.execute(
+        select(keyed.c.staple_name, func.count(distinct(keyed.c.deck_id))).group_by(
+            keyed.c.staple_name
+        )
+    )
+    return dict(rows.tuples().all())
+
+
+async def _staple_rows(
+    session: AsyncSession,
+    pooled_mainboard_lines: Sequence[ColumnElement[bool]],
+    *,
+    deck_count: int,
+    floor: float,
+) -> list[StapleRow]:
+    """Every staple row at or above `floor` percent that can still make
+    `list_staples`' top `_TOP_STAPLES`, sorted (-deck_count, name).
+
+    Bounded memory whatever the window: Postgres returns one row per
+    distinct raw card name (never one per card line), and `mj_cards` rows
+    are only loaded for candidates, `_STAPLES_RESOLVE_BATCH` names at a
+    time. Candidates are walked by an upper bound of their deck count
+    (summed over their spellings); the walk stops once `_TOP_STAPLES` rows
+    beat the next candidate's upper bound, since no later row can enter
+    the top or change which floor `list_staples` applies."""
+    raw_counts = (
+        await session.execute(
+            select(BSDeckCard.card_name, func.count(distinct(BSDeckCard.deck_id)))
+            .where(*pooled_mainboard_lines)
+            .group_by(BSDeckCard.card_name)
+        )
+    ).tuples()
+    deck_count_by_raw = dict(raw_counts.all())
+
+    canonical_by_raw: dict[str, str] = {}
+    for raw in deck_count_by_raw:
+        canonical = await resolve_card_name(session, raw)
+        if canonical is not None:
+            canonical_by_raw[raw] = canonical
+    whole_name_by_canonical = await _whole_card_names(
+        session, set(canonical_by_raw.values())
+    )
+
+    # Unresolved names keep their raw spelling as their name, as before.
+    raw_names_by_name: dict[str, list[str]] = {}
+    for raw in deck_count_by_raw:
+        canonical = canonical_by_raw.get(raw)
+        name = whole_name_by_canonical.get(canonical, raw) if canonical else raw
+        raw_names_by_name.setdefault(name, []).append(raw)
+
+    candidates = sorted(
+        (
+            (
+                name,
+                min(deck_count, sum(deck_count_by_raw[raw] for raw in raws)),
+            )
+            for name, raws in raw_names_by_name.items()
+        ),
+        key=lambda candidate: (-candidate[1], candidate[0]),
+    )
+    candidates = [
+        (name, upper)
+        for name, upper in candidates
+        if _staple_percentage(upper, deck_count) >= floor
+    ]
+
+    rows: list[StapleRow] = []
+    for start in range(0, len(candidates), _STAPLES_RESOLVE_BATCH):
+        batch = candidates[start : start + _STAPLES_RESOLVE_BATCH]
+        if (
+            len(rows) >= _TOP_STAPLES
+            and heapq.nlargest(_TOP_STAPLES, (row.deck_count for row in rows))[-1]
+            > batch[0][1]
+        ):
+            break
+
+        match_by_name = await _cards_by_name(session, [name for name, _ in batch])
+        kept = [
+            (name, upper)
+            for name, upper in batch
+            if name not in match_by_name
+            or categorize(match_by_name[name].type_line) != "land"
+        ]
+        merged = await _merged_deck_counts(
+            session,
+            {
+                name: raw_names_by_name[name]
+                for name, _ in kept
+                if len(raw_names_by_name[name]) > 1
+            },
+            pooled_mainboard_lines,
+        )
+        for name, upper in kept:
+            exact = merged.get(name, upper)
+            if _staple_percentage(exact, deck_count) >= floor:
+                rows.append(
+                    _staple_row(name, match_by_name.get(name), exact, deck_count)
+                )
+
+    return sorted(rows, key=lambda row: (-row.deck_count, row.name))
 
 
 async def list_staples(
@@ -771,6 +955,12 @@ async def list_staples(
     deck-building necessity, not by strategic choice; a card that can't be
     resolved against `mj_cards` can't be classified as a land, so it's
     kept rather than silently dropped.
+
+    Card frequency is counted in Postgres (one row per distinct card name)
+    and only candidate names are resolved against `mj_cards` -- see
+    `_staple_rows`. The pre-2026-12-20 version loaded every pooled
+    mainboard line as an ORM object; an unfiltered all-time call held
+    several GB and got the production API OOM-killed.
     """
     resolved_date_from = date_from or EARLIEST_RELEVANT_DATE
     resolved_date_to = date_to or date_type.today()
@@ -792,9 +982,13 @@ async def list_staples(
                 BSTournament.source == BSSource.mtgo,
             )
         )
-    tournament_ids = (await session.execute(tournament_ids_stmt)).scalars().all()
+    tournaments_considered = (
+        await session.execute(
+            select(func.count()).select_from(tournament_ids_stmt.subquery())
+        )
+    ).scalar_one()
 
-    if not tournament_ids:
+    if tournaments_considered == 0:
         return StaplesResponse(
             date_from=resolved_date_from,
             date_to=resolved_date_to,
@@ -805,58 +999,44 @@ async def list_staples(
             rows=[],
         )
 
+    # The tournament filter stays a subquery (`IN (SELECT ...)`), never a
+    # Python list of ids: an all-time window holds enough MTGO leagues to
+    # blow asyncpg's 32767 bind-parameter cap.
+    pooled_deck: list[ColumnElement[bool]] = [
+        BSDeck.tournament_id.in_(tournament_ids_stmt)
+    ]
+    if commander is not None:
+        pooled_deck.append(_sideboard_card_exists(BSDeckCard.card_name == commander))
+
     # func.count(BSDeck.id), not the columnless func.count() +
     # select_from(BSDeck) the pre-`commander`-filter version used --
     # anchoring BSDeck.id in the SELECT list is required once a
-    # `commander`-filter EXISTS correlated to BSDeck is added below,
+    # `commander`-filter EXISTS correlated to BSDeck is added,
     # otherwise SQLAlchemy auto-correlates BSDeck out of its own FROM.
-    deck_count_stmt = select(func.count(BSDeck.id)).where(
-        BSDeck.tournament_id.in_(tournament_ids)
-    )
-    card_rows_stmt = (
-        select(BSDeckCard)
-        .join(BSDeck, BSDeckCard.deck_id == BSDeck.id)
-        .where(
-            BSDeck.tournament_id.in_(tournament_ids),
-            BSDeckCard.board == BSDeckBoard.mainboard,
-        )
-    )
-    if commander is not None:
-        commander_filter = _sideboard_card_exists(BSDeckCard.card_name == commander)
-        deck_count_stmt = deck_count_stmt.where(commander_filter)
-        card_rows_stmt = card_rows_stmt.where(commander_filter)
-
-    deck_count = (await session.execute(deck_count_stmt)).scalar_one()
+    deck_count = (
+        await session.execute(select(func.count(BSDeck.id)).where(*pooled_deck))
+    ).scalar_one()
     if deck_count == 0:
         return StaplesResponse(
             date_from=resolved_date_from,
             date_to=resolved_date_to,
             commander=commander,
-            tournaments_considered=len(tournament_ids),
+            tournaments_considered=tournaments_considered,
             decks_considered=0,
             min_percentage=min_percentage,
             rows=[],
         )
 
-    card_rows = (await session.execute(card_rows_stmt)).scalars().all()
-    resolved = await resolved_cards(session, card_rows)
-
-    decks_by_name: dict[str, set[uuid.UUID]] = {}
-    match_by_name: dict[str, Card | None] = {}
-    for card in card_rows:
-        match = resolved[card.id]
-        if match is not None and categorize(match.type_line) == "land":
-            continue
-        name = match.name if match is not None else card.card_name
-        decks_by_name.setdefault(name, set()).add(card.deck_id)
-        match_by_name.setdefault(name, match)
-
-    sorted_rows = sorted(
-        (
-            _staple_row(name, match_by_name[name], len(decks), deck_count)
-            for name, decks in decks_by_name.items()
-        ),
-        key=lambda row: (-row.deck_count, row.name),
+    pooled_mainboard_lines: list[ColumnElement[bool]] = [
+        BSDeckCard.deck_id == BSDeck.id,
+        BSDeckCard.board == BSDeckBoard.mainboard,
+        *pooled_deck,
+    ]
+    sorted_rows = await _staple_rows(
+        session,
+        pooled_mainboard_lines,
+        deck_count=deck_count,
+        floor=min(min_percentage, fallback_min_percentage),
     )
 
     applied_min_percentage = min_percentage
@@ -875,7 +1055,7 @@ async def list_staples(
         date_from=resolved_date_from,
         date_to=resolved_date_to,
         commander=commander,
-        tournaments_considered=len(tournament_ids),
+        tournaments_considered=tournaments_considered,
         decks_considered=deck_count,
         min_percentage=applied_min_percentage,
         rows=rows,

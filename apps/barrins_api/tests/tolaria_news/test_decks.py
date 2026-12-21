@@ -4,10 +4,12 @@ card resolution + commander derivation."""
 import uuid
 from datetime import date, timedelta
 
+import pytest
 from httpx import AsyncClient
 
 from app.models.mtgjson import Card
 from app.models.scripture import BSDeck, BSDeckBoard, BSDeckCard, BSSource, BSTournament
+from app.services.tolaria_news import decks as decks_service
 from app.services.tolaria_news.decks import EARLIEST_RELEVANT_DATE
 
 from .conftest import BASE
@@ -1595,3 +1597,119 @@ class TestStaples:
         ]
         assert data["rows"][0]["deck_count"] == 1
         assert data["rows"][0]["percentage"] == 100.0
+
+    async def test_spellings_of_one_card_count_each_deck_once(
+        self, client: AsyncClient, db_session, mtg_cards
+    ) -> None:
+        t1 = await self._tournament(db_session, event_date=date(2026, 1, 3), players=10)
+        await self._deck(
+            db_session, t1, player="P1", mainboard=("Sol Ring", "SOL RING")
+        )
+        await self._deck(db_session, t1, player="P2", mainboard=("sol ring",))
+
+        resp = await client.get(
+            f"{BASE}/decks/staples",
+            params={"date_from": "2026-01-01", "date_to": "2026-01-10"},
+        )
+        assert resp.status_code == 200
+        rows = resp.json()["data"]["rows"]
+        assert [
+            (row["name"], row["deck_count"], row["percentage"]) for row in rows
+        ] == [("Sol Ring", 2, 100.0)]
+
+    async def test_a_face_name_counts_toward_its_whole_card(
+        self, client: AsyncClient, db_session, mtg_cards
+    ) -> None:
+        db_session.add_all(
+            [
+                Card(
+                    id=uuid.uuid4(),
+                    set_code="TST",
+                    name="Fire // Ice",
+                    face_name=face,
+                    side=side,
+                    type_line="Instant",
+                    mana_cost="{1}{R}",
+                    mana_value=4,
+                    color_identity=["U", "R"],
+                    rarity="uncommon",
+                    number=f"4{side}",
+                    scryfall_id="fire-ice-scryfall-id",
+                )
+                for face, side in (("Fire", "a"), ("Ice", "b"))
+            ]
+        )
+        await db_session.commit()
+        t1 = await self._tournament(db_session, event_date=date(2026, 1, 3), players=10)
+        await self._deck(db_session, t1, player="P1", mainboard=("Fire",))
+        await self._deck(db_session, t1, player="P2", mainboard=("Fire // Ice",))
+
+        resp = await client.get(
+            f"{BASE}/decks/staples",
+            params={"date_from": "2026-01-01", "date_to": "2026-01-10"},
+        )
+        assert resp.status_code == 200
+        rows = resp.json()["data"]["rows"]
+        assert [(row["name"], row["deck_count"]) for row in rows] == [
+            ("Fire // Ice", 2)
+        ]
+
+    @pytest.mark.parametrize("batch_size", [1, 200])
+    async def test_top_rows_survive_batched_resolution(
+        self,
+        client: AsyncClient,
+        db_session,
+        mtg_cards,
+        monkeypatch: pytest.MonkeyPatch,
+        batch_size: int,
+    ) -> None:
+        """Two spellings make Sol Ring's upper bound (3) tie Tymna's, so it
+        is resolved first, yet its exact count (2) is lower: the batched
+        walk must not stop before reaching Tymna."""
+        monkeypatch.setattr(decks_service, "_TOP_STAPLES", 1)
+        monkeypatch.setattr(decks_service, "_STAPLES_RESOLVE_BATCH", batch_size)
+        t1 = await self._tournament(db_session, event_date=date(2026, 1, 3), players=10)
+        for player in ("P1", "P2"):
+            await self._deck(
+                db_session,
+                t1,
+                player=player,
+                mainboard=("Sol Ring", "SOL RING", "Tymna the Weaver"),
+            )
+        await self._deck(db_session, t1, player="P3", mainboard=("Tymna the Weaver",))
+
+        resp = await client.get(
+            f"{BASE}/decks/staples",
+            params={"date_from": "2026-01-01", "date_to": "2026-01-10"},
+        )
+        assert resp.status_code == 200
+        rows = resp.json()["data"]["rows"]
+        assert [(row["name"], row["deck_count"]) for row in rows] == [
+            ("Tymna the Weaver", 3)
+        ]
+
+    async def test_batched_walk_stops_once_the_top_is_settled(
+        self,
+        client: AsyncClient,
+        db_session,
+        mtg_cards,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(decks_service, "_TOP_STAPLES", 1)
+        monkeypatch.setattr(decks_service, "_STAPLES_RESOLVE_BATCH", 1)
+        t1 = await self._tournament(db_session, event_date=date(2026, 1, 3), players=10)
+        await self._deck(
+            db_session, t1, player="P1", mainboard=("Sol Ring", "Tymna the Weaver")
+        )
+        await self._deck(
+            db_session, t1, player="P2", mainboard=("Sol Ring", "Tymna the Weaver")
+        )
+        await self._deck(db_session, t1, player="P3", mainboard=("Sol Ring",))
+
+        resp = await client.get(
+            f"{BASE}/decks/staples",
+            params={"date_from": "2026-01-01", "date_to": "2026-01-10"},
+        )
+        assert resp.status_code == 200
+        rows = resp.json()["data"]["rows"]
+        assert [(row["name"], row["deck_count"]) for row in rows] == [("Sol Ring", 3)]
