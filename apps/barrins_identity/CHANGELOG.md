@@ -3,6 +3,35 @@
 Format: Keep a Changelog + Semantic Versioning — see the Changelog
 section of the docs site for details.
 
+## [2.1.0] - 2026-12-21
+
+### Added
+
+- Goblin Guide SSO handoff for gate-protected applications (ADR-21, T9):
+  - `POST /api/v1/sso/authorize` (user token) issues a 60-second,
+    single-use code, stored hashed, and the redirect to the application's
+    registered callback; `POST /api/v1/sso/token` and
+    `POST /api/v1/sso/refresh` (service token, scope
+    `identity:sso:exchange:<application>`) redeem it for, and renew, an
+    app session token.
+  - App session token: `type="app_session"`, `aud=<application key>`,
+    absolute expiry `auth_time + REFRESH_TOKEN_EXPIRE_DAYS`. Rejected by
+    every existing user-token decoder.
+  - Access re-checked at each step with the launcher's rule
+    (`compute_access`); revocation, deactivation and role changes apply
+    at the next renewal.
+  - Migration `b8c9d0e1f2a3`: `applications.sso_redirect_uri`, table
+    `sso_handoff_codes`, callback registered for `karn_jupyter`. Additive
+    only.
+
+### Security
+
+- `/docs`, `/redoc` and `/openapi.json` are no longer served in
+  production, and `GET /` answers `404` there instead of redirecting to
+  `/docs`. They stay available in development and staging, where
+  consumers can still read the password and username patterns from
+  `GET /openapi.json`.
+
 ## [2.0.0] "Morningtide" - 2026-09-06
 
 ### Added

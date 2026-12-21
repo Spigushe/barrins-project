@@ -3,6 +3,125 @@
 Format: Keep a Changelog + Semantic Versioning — see the Changelog
 section of the docs site for details.
 
+## [2.1.0] - 2026-12-21
+
+### Added
+
+- `GET /bff/tolaria-news/stats` gained `command_zones_count` — the number
+  of distinct command zones (one per distinct set of Duel Commander
+  sideboard cards: a deck's commander, or a partner pair) across the same
+  in-scope dataset as the existing tournament/deck counts. Backs the
+  Tolaria News landing page's "command zones charted" figure; needs no
+  Karn Tablets clustering run.
+- `GET /bff/tolaria-news/metagame` gained `fastest_rising` — the
+  archetype with the greatest positive `deck_share_delta` among those
+  whose `momentum` is `"rising"`, or `null` when nothing is rising / there
+  is no preceding window. Selected in `app/services/karn/read.py`
+  (`metagame_snapshot`) so the "fastest mover" ranking stays backend-owned
+  (Constitution §4.1/§4.2). `/archetypes` is unchanged.
+- `mj_cards.legalities` (`JSONB`, `server_default '{}'`) — MTGJSON's
+  per-format legality map, stored verbatim by the importer
+  (`_card_values`). Same backfill-by-reimport story as `text`/`keywords`
+  (migration `b7d1f4a290ec`): the column is valid immediately with an
+  empty map on every row, and the next idempotent `POST /mtgjson/import`
+  (the daily scheduled refresh included) fills in the real values.
+- `GET /cards/search-by-name-prefix` gained an optional
+  `?exclude_banned_in=` (only value: `duelcommander`, → MTGJSON `duel`).
+  When set, names whose card is explicitly `"Banned"` in that format are
+  dropped; `"Legal"`, `"Restricted"`, and cards MTGJSON doesn't track for
+  the format are all kept, so a partial/stale `legalities` map never
+  hides a real card (and the filter is a no-op until the first re-import
+  after the column landed). Tamiyo Scroll's Added-Card dropdown passes
+  `duelcommander`.
+- Structured per-game match log (GitHub issues #123, #124): new
+  `ts_match_games` child table absorbs `ts_matches.game1/2/3`/`on_play`
+  (Migration 1 of 2 — the flat columns are backfilled and left in
+  place; a follow-up migration drops them after a production
+  verification window) and adds a per-game `on_play` (previously only
+  tracked once, match-level). New `ts_match_game_events` table logs
+  each individual mulligan/misplay as its own event with its own
+  optional comment; `ts_match_games` keeps a backend-only derived
+  integer count per side/kind (`NULL`, not `0`, for untracked history
+  or a sub-`moderator` caller, so `avg()` correctly excludes it rather
+  than reading a false zero). `MatchWrite`/`ResponseMatch` grow a
+  nested `games[]` array. New `avg_hand_size` (London mulligan:
+  `7 - avg(player_mulligans)`) and `avg_misplays` on the session
+  comparison endpoint and both PDF reports. The new fields are gated at
+  a static `moderator`+ floor, enforced field-level inside
+  `_apply_payload` (a `403` only when a sub-`moderator`'s payload has a
+  non-empty gated event list) rather than route-level, since the gated
+  fields share a payload with ordinary game-result fields every caller
+  can already submit.
+
+### Changed
+
+- `POST /internal/scripture/ingest` is now Duel-Commander-only. A file
+  whose `tournament.format` is not in the new
+  `scripture_ingest_formats` setting (default `["Duel Commander"]`, env:
+  `SCRIPTURE_INGEST_FORMATS`) is a 200 no-op — the response carries
+  `skipped_out_of_scope: true` and `tournament_id: null`, nothing is
+  written. `ResponseScriptureIngest.tournament_id` is now nullable.
+  Every `bs_*` reader already filters `format == "Duel Commander"`, so
+  the other seven scraped formats were dead weight; a full-archive
+  replay of all of them filled the production disk on 2026-09-06 (see
+  `docs/content/ops/incidents/2026-09-06-postgres-disk-full-scripture-
+  sweep.md`). Widen the setting to re-admit a format, no code change.
+
+### Fixed
+
+- `GET /cards/search-by-name-prefix?exclude_banned_in=duelcommander` now
+  decides the ban per card name instead of per printing. MTGJSON leaves
+  `legalities` empty on non-tournament-legal reprints (30A, CED/CEI,
+  World Championship decks…), so any such printing let a banned card
+  through — 38 Duel Commander bans, the Power 9 included, were still
+  returned in production after the 2026-11-19 MTGJSON re-import. No
+  contract change.
+- `GET /bff/tolaria-news/decks/staples` no longer loads every pooled
+  mainboard deck line into the API's memory. Postgres now counts the
+  distinct decks per card name; `mj_cards` rows are loaded only for
+  candidates, 200 at a time, and the walk stops once the top 60 is
+  settled. An unfiltered request (every deck since 2015) made the API
+  grow to 2.45 GB and froze the production host on 2026-12-20, and
+  windowed requests took ~40 s; on staging's data the unfiltered request
+  now takes ~2 s and a few MB of Python memory. No contract change.
+- Pooled PostgreSQL connections are recycled every 30 minutes
+  (`pool_recycle=1800`), so a backend that grew on a heavy result set no
+  longer keeps that memory for the life of the API process.
+- `PATCH /bff/tamiyo-scroll/sessions/{id}` now accepts `type`
+  (`tournament`/`training`) (GitHub issue #126) — `SessionPatch` never
+  carried the field, so a session's type was fixed at creation with no
+  correction path. `None`/omitted leaves it unchanged; an invalid value
+  is a 422.
+- `GET /cards/search-by-name-prefix?q=` restored: the S17 substring
+  card-name search (case-insensitive `ILIKE` over `Card.name`, distinct,
+  20-result cap, presentation-only `list[str]`) was dropped from
+  `app/api/general/mtgjson.py` during the S8–S18 reconciliation onto
+  `v2.0.0-bump` (#113) while the frontend caller, this changelog entry,
+  and the S17 plan doc all kept referencing it — so Tamiyo Scroll's
+  decklist "Tested cards → Added Card" on-the-fly suggestions and the
+  "Validate added card exists" not-found hint had been silently 404ing.
+  `TestSearchCardsByNamePrefix` restored alongside it.
+- `scripts/migrate_users_to_identity.py`: the automated local-reference
+  remap (added post-v2.0.0-tag for the "personal decks lost" bug) raised
+  a `ForeignKeyViolation` on a real email dedup — it tried to re-point
+  `owner_id`/`user_id` columns at identity's existing id while the
+  local `users.id` FK constraints were still active (they're only
+  dropped later, when `barrins_api` itself deploys and Alembic's
+  `d9e1a2c3b4f5` migration runs). Found running the real production
+  dry-run (2026-09-06); the test suite's schema mirror never defined
+  these FKs, so it never caught it. Fixed by dropping each
+  `<table>_<column>_fkey` constraint (`IF EXISTS`) right before the
+  remap — safe, since that same Alembic migration drops the identical
+  constraints with `IF EXISTS` too, so doing it slightly early just
+  makes its own drop a no-op. Test schema now defines the real FKs.
+
+### Security
+
+- `/docs`, `/redoc` and `/openapi.json` are no longer served in
+  production, and `GET /` answers `404` there instead of redirecting to
+  `/docs`. They stay available in development and staging. A crawler had
+  used production's `/openapi.json` to call every route.
+
 ## [2.0.0] "Morningtide" - 2026-09-06
 
 ### Added

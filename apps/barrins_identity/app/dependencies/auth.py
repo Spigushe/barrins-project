@@ -144,6 +144,42 @@ def require_service_scope(
     return _check
 
 
+# Goblin Guide SSO (ADR-21): a gate may redeem codes / renew app session
+# tokens only for the applications named in its scopes, one scope per app.
+SSO_EXCHANGE_SCOPE_PREFIX = "identity:sso:exchange:"
+
+
+def sso_exchange_scope(application_key: str) -> str:
+    """The scope a gate needs to exchange codes for `application_key`."""
+    return f"{SSO_EXCHANGE_SCOPE_PREFIX}{application_key}"
+
+
+def sso_exchangeable_applications(account: ServiceAccount) -> list[str]:
+    """Application keys this service account may exchange codes for."""
+    return [
+        scope.removeprefix(SSO_EXCHANGE_SCOPE_PREFIX)
+        for scope in account.scopes
+        if scope.startswith(SSO_EXCHANGE_SCOPE_PREFIX)
+        and len(scope) > len(SSO_EXCHANGE_SCOPE_PREFIX)
+    ]
+
+
+async def require_sso_exchanger(
+    account: Annotated[ServiceAccount, Depends(get_current_service_account)],
+) -> ServiceAccount:
+    """A service account holding at least one `identity:sso:exchange:<key>`.
+
+    `403` otherwise. Which application a given code or token belongs to is
+    checked per request against the same scopes (`sso_exchangeable_applications`).
+    """
+    if not sso_exchangeable_applications(account):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Missing required scope: {SSO_EXCHANGE_SCOPE_PREFIX}<application>.",
+        )
+    return account
+
+
 CurrentUser = Annotated[User, Depends(get_current_user)]
 OptionalCurrentUser = Annotated[User | None, Depends(get_optional_current_user)]
 ModeratorUser = Annotated[User, Depends(require_role(UserRole.moderator))]
@@ -153,3 +189,4 @@ CurrentServiceAccount = Annotated[ServiceAccount, Depends(get_current_service_ac
 UsersDirectoryReader = Annotated[
     ServiceAccount, Depends(require_service_scope("identity:users:read"))
 ]
+SsoExchanger = Annotated[ServiceAccount, Depends(require_sso_exchanger)]

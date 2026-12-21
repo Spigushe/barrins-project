@@ -75,6 +75,14 @@ class Application(Base):
         Enum(UserRole, name="userrole"),
         nullable=True,
     )
+    # Pre-registered callback of the Goblin Guide SSO handoff (ADR-21). Only
+    # an application with this set can be the target of POST /sso/authorize;
+    # the redirect is always built from this column, never from a
+    # client-supplied URL (no open redirect). Null = no handoff.
+    sso_redirect_uri: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+    )
     sort_order: Mapped[int] = mapped_column(
         Integer,
         nullable=False,

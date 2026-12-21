@@ -6,6 +6,11 @@ After=network-online.target
 Type=simple
 User={{ username }}
 Restart=always
+# Hard memory cap for this one service (cgroup): past it the kernel kills
+# this unit only and Restart=always brings it back in seconds, instead of
+# the whole host thrashing until the global OOM killer picks a victim
+# (2026-12-20 incident: ~10 min of total outage).
+MemoryMax={{ fastapi_backend_config.memory_max }}
 WorkingDirectory={{ fastapi_backend_config.work_dir }}
 {% for key, value in fastapi_backend_config.env_vars.items() %}
 Environment={{ key }}={{ value }}

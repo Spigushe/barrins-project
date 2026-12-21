@@ -24,6 +24,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
 from app.config import settings
 from app.schemas.auth import ServiceTokenData, TokenData
+from app.schemas.sso import AppSessionTokenData
 
 # ---------------------------------------------------------------------------
 # Password hashing (Argon2id via argon2-cffi)
@@ -236,6 +237,97 @@ def decode_service_token(token: str) -> ServiceTokenData:
         scopes=payload["scopes"],
         token_version=payload["tkv"],
     )
+
+
+# ---------------------------------------------------------------------------
+# App session tokens — Goblin Guide SSO handoff (ADR-21)
+# ---------------------------------------------------------------------------
+# Scoped to one application via `aud`. Deliberately a distinct `type` and
+# carrying `aud`, so every existing decoder (here and libs/identity_client)
+# rejects it twice over: wrong type, and PyJWT refusing an `aud` claim when
+# no audience is expected.
+
+APP_SESSION_TOKEN_TYPE = "app_session"  # noqa: S105 — a JWT `type` claim value, not a secret
+
+
+def create_app_session_token(
+    *,
+    sub: str,
+    role: str,
+    token_version: int,
+    audience: str,
+    auth_time: datetime,
+) -> tuple[str, datetime]:
+    """Create a signed app session token; return it with its expiry.
+
+    The expiry is absolute: `auth_time + REFRESH_TOKEN_EXPIRE_DAYS`. A
+    renewal keeps the original `auth_time`, so renewing never extends a
+    session past that bound — a new Goblin Guide hop is needed after it.
+    """
+    expires_at = auth_time + timedelta(days=settings.base.refresh_token_expire_days)
+    claims: dict[str, Any] = {
+        "sub": sub,
+        "role": role,
+        "tkv": token_version,
+        "aud": audience,
+        "type": APP_SESSION_TOKEN_TYPE,
+        "account_type": "user",
+        "auth_time": int(auth_time.timestamp()),
+        "iat": datetime.now(UTC),
+        "exp": expires_at,
+    }
+    token = jwt.encode(
+        claims, _PRIVATE_KEY, algorithm=_ALGORITHM, headers={"kid": _KID}
+    )
+    return token, expires_at
+
+
+def decode_app_session_token(
+    token: str, *, audiences: list[str]
+) -> AppSessionTokenData:
+    """Decode an app session token whose `aud` is one of `audiences`.
+
+    Raises `jwt.InvalidAudienceError` when the token is valid but for
+    another application, and another `jwt.PyJWTError` for anything else
+    (bad signature, expired, missing claim, wrong `type`/`account_type`).
+    """
+    payload = jwt.decode(
+        token,
+        _PUBLIC_KEY,
+        algorithms=[_ALGORITHM],
+        audience=audiences,
+        options={"require": ["exp", "iat", "aud", "sub"]},
+    )
+    if (
+        payload.get("type") != APP_SESSION_TOKEN_TYPE
+        or payload.get("account_type") != "user"
+    ):
+        raise jwt.InvalidTokenError("Invalid token type — expected: app session token.")
+    try:
+        return AppSessionTokenData(
+            sub=payload["sub"],
+            role=payload["role"],
+            token_version=payload["tkv"],
+            audience=payload["aud"],
+            auth_time=datetime.fromtimestamp(int(payload["auth_time"]), tz=UTC),
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise jwt.InvalidTokenError(f"Missing or malformed claim: {exc}") from exc
+
+
+def generate_sso_code() -> str:
+    """Generate a single-use SSO handoff code (CSPRNG, 32 bytes)."""
+    return secrets.token_urlsafe(32)
+
+
+def hash_sso_code(code: str) -> str:
+    """SHA-256 of a handoff code — the only form ever stored.
+
+    No per-user salt or slow hash: the code carries 256 bits of entropy,
+    lives 60 seconds and is single-use, so a fast hash is enough to keep a
+    database read from yielding a usable code.
+    """
+    return hashlib.sha256(code.encode()).hexdigest()
 
 
 # ---------------------------------------------------------------------------

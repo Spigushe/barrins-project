@@ -3,7 +3,82 @@
 Format: Keep a Changelog + Semantic Versioning — see the Changelog
 section of the docs site for details.
 
-## [Unreleased]
+## [2.1.0] - 2026-12-21
+
+### Added
+
+- `roles/swap/` (2026-12-20 incident follow-up): a 2G `/swapfile`,
+  enabled now and in `/etc/fstab`, with `vm.swappiness=10`. The host had
+  no swap, so a full RAM froze it for ~9 minutes before the OOM killer
+  acted. New "Provision swap" play in `setup.yml`, tagged `swap` so it
+  runs alone on a live host (`ansible-playbook setup.yml --tags swap`)
+  without the first play's full `apt upgrade`.
+- `fastapi_backend_memory_max` (`roles/fastapi_backend/`, default `1G`):
+  `MemoryMax=` on every FastAPI unit, so a runaway process is killed and
+  restarted by systemd alone instead of exhausting the host. `barrins_api`
+  gets `3G`: the daily MTGJSON import runs in-process, and production's
+  measured `memory.peak` was 2.52 GB in normal operation.
+- `ops/my-server/karn_jupyter.yml` + a new `roles/karn_jupyter/` role
+  (T9, ADR-21): JupyterLab over Karn Tablets' data at
+  `karn-jupyter.barrins-codex.org`, behind an `apps/identity_gate`
+  instance (unit `karn_jupyter_gate` on `127.0.0.1:8041`, deployed by
+  `fastapi_backend`).
+  JupyterLab runs from the `uv` venv of `apps/karn_tablets`
+  (`--group jupyter`) as a systemd-confined service under a dedicated
+  `karn_jupyter` user, on `127.0.0.1` — no Docker image. nginx vhost with
+  `auth_request`, `limit_req` on the gate routes, WebSocket, an Origin
+  check, security headers and Jupyter's token injected; a `pg_hba.conf`
+  block limits `karn_jupyter_ro` to its one database over localhost.
+  Secrets under `secrets/karn_jupyter/` (`*.example` committed).
+  `deploy_env` (default `staging`) picks the identity the gate trusts.
+  The role ends with health checks: the gate's own `/_gate/health` and
+  JupyterLab's `/api` must answer 200, so a unit that crash-loops fails
+  the deploy instead of reporting `changed`. The first staging deploy
+  (2026-12-06) hit exactly that: port `8031` was already held by a
+  service outside this repository, the gate never bound, and nginx
+  answered 500; the gate moved to `8041`. It also starts a test kernel
+  and fails if it does not survive: on that same deploy, every kernel
+  died at start because the unit's `RestrictAddressFamilies` lacked
+  `AF_NETLINK` (ZeroMQ lists the interfaces with `getifaddrs()`); added.
+- `roles/karn_notebooks_sync/` (T9, ADR-21 "Notebook retrieval"), first
+  role of `karn_jupyter.yml`: pushes the workbench's notebooks, outputs
+  and execution counts cleared, to the private repository
+  `Spigushe/karn-notebooks` (`notebooks/` folder, deletions included).
+  A standard-library script run by a `karn_notebooks_sync` oneshot unit
+  (root with only `CAP_DAC_READ_SEARCH`, never follows links, reads only
+  files owned by `karn_jupyter`), hourly timer, on demand with
+  `--tags notebooks-sync`; a failed push stops the play before anything
+  is deployed. The deploy key is generated on the host and never leaves
+  it; GitHub's host keys are pinned from `api.github.com/meta`. The
+  `karn_jupyter` unit cannot see `/var/lib/karn_notebooks_sync`. The
+  script's tests run in the `ops` CI job.
+- `fastapi_backend_run_migrations` (default `true`) on the
+  `fastapi_backend` role: `false` skips `alembic upgrade head` for an app
+  with no database (the identity gate).
+- `ops/my-server/scripts/replay_scripture_sweep.sh`: replays Barrin's
+  Scripture's sweep (archive to `POST /internal/scripture/ingest`) over
+  the last `DAYS` days from any host with git + uv, typically the VPS.
+  Fallback for when the `scripture-scrape` workflow cannot run the sweep
+  itself. Sparse read-only clones in a temp dir, no GitHub token, token
+  prompted without echo, idempotent. Does not scrape (mtgo.com blocks the
+  VPS IP, ADR-12). See
+  `docs/content/service/barrins_scripture/incidents/2026-11-19-archive-push-token-expiry.md`.
+
+### Changed
+
+- `roles/scripture_scraper/` (ADR-12): the teardown path
+  (`scripture_scraper_teardown: true`, already set in
+  `barrins_scripture.yml`) was applied to the production host on
+  2026-09-18 via `ansible-playbook barrins_scripture.yml -e
+  deploy_env=production`. The `barrins_scripture`/`barrins_scripture_sweep`
+  timers, wrapper scripts, archive clone and app checkout are gone
+  (verified on the host); scraping and the sweep now run only from
+  `.github/workflows/scripture-scrape.yml`. Known quirk: `teardown.yml`
+  is not idempotent against an already-torn-down host (the first
+  stop/disable task fails on missing units) — documented in the role's
+  README, not fixed.
+
+## [2.0.0] "Morningtide" - 2026-09-06
 
 ### Added
 

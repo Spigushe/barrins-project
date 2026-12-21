@@ -13,6 +13,7 @@ from app.models.email_change_request import EmailChangeRequest
 from app.models.email_verification import EmailVerification
 from app.models.password_reset import PasswordResetCode
 from app.models.service_account import ServiceAccount
+from app.models.sso_handoff_code import SsoHandoffCode
 from app.models.user import User, UserRole
 
 __all__ = [
@@ -26,6 +27,7 @@ __all__ = [
     "JsonValue",
     "PasswordResetCode",
     "ServiceAccount",
+    "SsoHandoffCode",
     "User",
     "UserRole",
     "jsonb_column",

@@ -1,0 +1,3 @@
+- [Integration Contract §8.8 — proxy gate](../barrins_identity/integration.md#88-proxy-gate-goblin-guide-sso)
+- [Gated Applications (security)](../../ops/security/gated-apps.md)
+- [Karn Jupyter role](../../ops/roles/karn_jupyter/index.md)

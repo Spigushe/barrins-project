@@ -1,0 +1,24 @@
+---
+- name: Restart karn_jupyter
+  ansible.builtin.systemd:
+    name: karn_jupyter.service
+    daemon_reload: true
+    state: restarted
+
+- name: Reload postgresql
+  ansible.builtin.service:
+    name: postgresql
+    state: reloaded
+
+# Both listen on "Reload nginx" and run in this order: a broken template
+# fails the check and leaves the running nginx untouched.
+- name: Check nginx configuration
+  ansible.builtin.command: nginx -t
+  changed_when: false
+  listen: Reload nginx
+
+- name: Reload nginx service
+  ansible.builtin.service:
+    name: nginx
+    state: reloaded
+  listen: Reload nginx

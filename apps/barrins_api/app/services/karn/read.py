@@ -104,6 +104,12 @@ class MetagameSnapshotData:
     #: prev/next navigation. `None` at either end / when there is no run.
     previous_window: WindowRef | None = None
     next_window: WindowRef | None = None
+    #: The `ArchetypeShareRow` with the greatest positive `share_delta`
+    #: among rows with `momentum == "rising"`; `None` when there is no
+    #: previous window or nothing is rising. Selected here (not in the
+    #: route, never in the frontend) so the "fastest mover" ranking stays
+    #: a backend-owned rule (Constitution 4.1/4.2).
+    fastest_rising: ArchetypeShareRow | None = None
 
 
 @dataclass(frozen=True)
@@ -174,6 +180,14 @@ def _classify_momentum(
     if abs(delta) <= _MOMENTUM_RELATIVE_BAND * previous:
         return delta, "stable"
     return delta, "rising" if delta > 0 else "falling"
+
+
+def _share_delta_key(row: ArchetypeShareRow) -> float:
+    """Sort key for `fastest_rising` selection. Only ever called on rows
+    already filtered to `momentum == "rising"`, which guarantees a
+    non-`None` `share_delta`; the fallback is a type-checker guard, not a
+    reachable branch."""
+    return row.share_delta if row.share_delta is not None else 0.0
 
 
 async def _run_windows(
@@ -259,6 +273,17 @@ def _commander_names(value: object) -> list[str]:
     if isinstance(value, list):
         return [str(name) for name in value]
     return []
+
+
+def _card_counts(value: object) -> dict[str, int]:
+    """`KTRunArchetype.representative_mainboard` is stored as a JSON object
+    of card name -> quantity (written by `ingester.py` from a
+    `dict[str, int]`). Anything else reads as an empty decklist."""
+    if isinstance(value, dict):
+        return {
+            str(name): count for name, count in value.items() if isinstance(count, int)
+        }
+    return {}
 
 
 def _signature_check(
@@ -360,20 +385,22 @@ async def metagame_snapshot(
     for run_archetype, _, commanders in rows:
         names_to_resolve.update(_commander_names(commanders))
         if with_card_details:
-            names_to_resolve.update(run_archetype.representative_mainboard or {})
+            names_to_resolve.update(
+                _card_counts(run_archetype.representative_mainboard)
+            )
     facts = await _card_facts(session, names_to_resolve)
 
     land_prevalence: dict[str, int] = {}
     if with_card_details:
         for run_archetype, _, _ in rows:
-            for card_name in run_archetype.representative_mainboard or {}:
+            for card_name in _card_counts(run_archetype.representative_mainboard):
                 if facts.get(card_name, _NO_FACT).is_land:
                     land_prevalence[card_name] = land_prevalence.get(card_name, 0) + 1
     is_signature = _signature_check(len(rows), land_prevalence)
 
     archetypes = []
     for run_archetype, name, commanders in rows:
-        mainboard = dict(run_archetype.representative_mainboard or {})
+        mainboard = _card_counts(run_archetype.representative_mainboard)
         commander_refs = [
             CardRefRow(name=cmd, scryfall_id=facts.get(cmd, _NO_FACT).scryfall_id)
             for cmd in _commander_names(commanders)
@@ -411,6 +438,13 @@ async def metagame_snapshot(
                 momentum=momentum,
             )
         )
+    rising = [
+        row
+        for row in archetypes
+        if row.momentum == "rising" and row.share_delta is not None
+    ]
+    fastest_rising = max(rising, key=_share_delta_key) if rising else None
+
     return MetagameSnapshotData(
         fmt=fmt,
         window=target_window,
@@ -419,6 +453,7 @@ async def metagame_snapshot(
         archetypes=archetypes,
         previous_window=previous[0] if previous is not None else None,
         next_window=following[0] if following is not None else None,
+        fastest_rising=fastest_rising,
     )
 
 

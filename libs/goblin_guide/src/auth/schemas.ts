@@ -131,3 +131,15 @@ export const applicationSchema = z.object({
 export type Application = z.infer<typeof applicationSchema>
 
 export const applicationListSchema = z.array(applicationSchema)
+
+/**
+ * `POST /api/v1/sso/authorize` → where to send the browser next (ADR-21).
+ * Identity builds `redirect_url` from the application's registered SSO
+ * callback (code + state appended); the SPA navigates to it as-is and never
+ * assembles a redirect itself. Only http(s) is accepted, so a tampered
+ * response can't turn into a `javascript:` navigation.
+ */
+export const ssoAuthorizeResponseSchema = z.object({
+  redirect_url: z.url({ protocol: /^https?$/ }),
+})
+export type SsoAuthorizeResponse = z.infer<typeof ssoAuthorizeResponseSchema>

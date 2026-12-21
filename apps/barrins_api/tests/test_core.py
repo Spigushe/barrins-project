@@ -135,6 +135,56 @@ class TestMain:
         assert response.headers["location"] == "/docs"
 
     @pytest.mark.anyio
+    async def test_api_docs_are_served_outside_production(self, client: AsyncClient):
+        for path in ("/docs", "/redoc", "/openapi.json"):
+            response = await client.get(path)
+            assert response.status_code == 200, path
+
+    @pytest.mark.anyio
+    async def test_read_root_is_404_in_production(
+        self, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setattr(settings.base, "environment", "production")
+        response = await client.get("/", follow_redirects=False)
+        assert response.status_code == 404
+
+    @pytest.mark.anyio
+    async def test_api_docs_are_not_served_in_production(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        """The doc routes are fixed when `app` is built, so this rebuilds
+        `app.main` under production settings. Afterwards the module is
+        rebuilt back and its original `app` object put back, since other
+        fixtures import `app` lazily and must keep getting the same object
+        the root `client` fixture overrides."""
+        import importlib
+
+        from httpx import ASGITransport
+
+        import app.main as main_module
+
+        original_app = main_module.app
+        monkeypatch.setattr(settings.base, "environment", "production")
+        try:
+            production_app = importlib.reload(main_module).app
+            async with AsyncClient(
+                transport=ASGITransport(app=production_app),
+                base_url="http://testserver",
+            ) as production_client:
+                for path in ("/docs", "/redoc", "/openapi.json"):
+                    response = await production_client.get(path)
+                    assert response.status_code == 404, path
+        finally:
+            monkeypatch.undo()
+            importlib.reload(main_module)
+            main_module.app = original_app
+
+    def test_pool_recycles_connections_every_30_minutes(self):
+        from app.database.connection import engine
+
+        assert engine.pool._recycle == 1800
+
+    @pytest.mark.anyio
     async def test_lifespan_startup_and_shutdown(self):
         """The lifespan starts and stops without error
 

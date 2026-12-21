@@ -1,0 +1,97 @@
+---
+# One-way push of the Karn Jupyter notebooks, outputs stripped, to a private
+# repository (T9 sub-decision 5, ADR-21 "Notebook retrieval"). karn_jupyter.yml
+# runs this role first, so every redeploy is preceded by a sync; the timer
+# runs it hourly; `--tags notebooks-sync` runs it alone.
+
+- name: Create the sync state directory (root only)
+  ansible.builtin.file:
+    path: "{{ karn_notebooks_sync_config.state_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Generate the deploy key on the host (it never leaves it)
+  community.crypto.openssh_keypair:
+    path: "{{ karn_notebooks_sync_config.deploy_key }}"
+    type: ed25519
+    comment: "karn_notebooks_sync@{{ inventory_hostname }}"
+    owner: root
+    group: root
+    mode: "0600"
+  register: karn_notebooks_sync_key
+
+- name: Fetch GitHub's SSH host keys over HTTPS
+  ansible.builtin.uri:
+    url: https://api.github.com/meta
+    return_content: true
+  register: karn_notebooks_sync_github_meta
+
+- name: Pin GitHub's SSH host keys
+  ansible.builtin.template:
+    src: known_hosts.j2
+    dest: "{{ karn_notebooks_sync_config.known_hosts }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Create the script directory
+  ansible.builtin.file:
+    path: "{{ karn_notebooks_sync_config.script_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the sync script
+  ansible.builtin.copy:
+    src: karn_notebooks_sync.py
+    dest: "{{ karn_notebooks_sync_config.script_dir }}/karn_notebooks_sync.py"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Deploy the sync service and its hourly timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - karn_notebooks_sync.service
+    - karn_notebooks_sync.timer
+
+- name: Enable the hourly timer
+  ansible.builtin.systemd:
+    name: karn_notebooks_sync.timer
+    daemon_reload: true
+    enabled: true
+    state: started
+
+- name: Push the notebooks now, before anything else is deployed
+  block:
+    # A oneshot unit: `systemctl start` returns when the sync has finished,
+    # and fails if it failed.
+    - name: Run the sync
+      ansible.builtin.systemd:
+        name: karn_notebooks_sync.service
+        state: started
+
+  rescue:
+    - name: Read the deploy key's public half
+      ansible.builtin.slurp:
+        src: "{{ karn_notebooks_sync_config.deploy_key }}.pub"
+      register: karn_notebooks_sync_public_key
+
+    - name: Stop here — the notebooks could not be pushed
+      ansible.builtin.fail:
+        msg:
+          - "The notebook sync failed, so nothing else was deployed (the"
+          - "notebooks on the server are untouched). Look at:"
+          - "  journalctl -u karn_notebooks_sync -n 30 --no-pager"
+          - "First run? Add this key to"
+          - "https://github.com/{{ karn_notebooks_sync_config.repo }}/settings/keys/new"
+          - "with 'Allow write access' ticked, then run the playbook again:"
+          - "{{ karn_notebooks_sync_public_key.content | b64decode | trim }}"

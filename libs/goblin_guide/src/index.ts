@@ -18,9 +18,11 @@ export {
   useServiceAccounts,
   useCreateServiceAccount,
   useRevokeServiceAccount,
+  useSsoAuthorize,
 } from './auth/hooks'
 export type {
   LoginVariables,
+  SsoAuthorizeVariables,
   VerifyEmailVariables,
   PasswordResetConfirmVariables,
 } from './auth/hooks'
@@ -46,6 +48,7 @@ export type {
   ServiceAccountCreated,
   Application,
   ApplicationAccess,
+  SsoAuthorizeResponse,
 } from './auth/schemas'
 export { LoginScreen } from './components/LoginScreen'
 export type { LoginScreenProps } from './components/LoginScreen'

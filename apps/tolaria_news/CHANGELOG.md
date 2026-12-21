@@ -3,6 +3,43 @@
 Format: Keep a Changelog + Semantic Versioning — see the Changelog
 section of the docs site for details.
 
+## [2.1.0] - 2026-12-21
+
+### Added
+
+- A hidden, unlisted page (`/west`, "Tolaria West") — a client-side Monte
+  Carlo mana-source calculator ported from an old standalone HTML toy of
+  the author's: given a deck's land count and a spell's "colority", it
+  reports how many color sources it takes to cast that spell on curve
+  with 90% reliability. Runs in a Web Worker; no backend, no nav link, no
+  feature flag. A deliberate, documented exception to constitution §4.1
+  (generic MTG probability toy, no ecosystem data — see
+  `docs/project/tolaria-west-easter-egg.md`).
+
+### Changed
+
+- Landing page: the last hardcoded figures are now live from the BFF.
+  The third headline count is "command zones charted" (distinct
+  commander / partner-pair combinations, from `GET /bff/tolaria-news/stats`'s
+  new `command_zones_count`) — shown always, no longer a
+  flag-gated placeholder. The viz-panel's two Karn Tablets callouts read
+  `GET /bff/tolaria-news/metagame?window=rolling_30d`: the #1 archetype by
+  share (name + share) and the backend-selected `fastest_rising` archetype
+  (name + share-point growth, replacing the invented "winrate ↑ 2.4%").
+  Each hides itself when its datum is absent (no clustering run yet, or
+  nothing rising). The `n = 286` "midrange-value" callout stays static —
+  Karn Tablets has no macro-archetype definitions yet. All Karn callouts
+  remain behind `VITE_FEATURE_KARN_TABLETS`.
+
+### Fixed
+
+- MTGO Leagues publish no player-count header, so the scraper records
+  `players: 0` for them. The tournament list and detail views showed a
+  literal **0**, which reads as a real turnout of zero; they now show an
+  em dash for the "not reported" case. Gated on the same rule the
+  backend uses to classify a league (`size_bucket_condition`, bucket
+  `"leagues"`: source `mtgo`, `players == 0`, name contains `"League"`).
+
 ## [2.0.0] "Morningtide" - 2026-09-06
 
 ### Added
@@ -43,7 +80,7 @@ section of the docs site for details.
   from a new secondary "Read the methodology" CTA on the landing page.
 - Flag-gated Karn Tablets pages (`VITE_FEATURE_KARN_TABLETS`, still off)
   wired to the real `barrins_api` BFF routes and `src/schemas/
-  karnTablets.ts` reconciled against the live response shape. All three
+karnTablets.ts` reconciled against the live response shape. All three
   pages default to the **banlist-period** window; every archetype name
   and every card name is hoverable for Scryfall art (reusing the shared
   `CardNameCell` / `CardFacesPreview`).

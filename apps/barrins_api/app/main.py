@@ -5,13 +5,18 @@ and route registration. It defines the application lifespan context manager
 for startup/shutdown events and request logging middleware.
 
 Endpoints:
-    - GET /: Redirects to /docs (API documentation)
+    - GET /: Redirects to /docs (API documentation); 404 in production
     - GET /health: Health check endpoint (reports database connectivity)
+
+The interactive documentation (/docs, /redoc) and the schema it reads
+(/openapi.json) are not served in production: they hand any crawler a map
+of every route (a crawler walking /openapi.json triggered the 2026-12-20
+OOM). Development and staging keep them.
 """
 
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
@@ -29,7 +34,7 @@ logger = get_logger(__name__)
 
 
 @asynccontextmanager
-async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app_: FastAPI) -> AsyncGenerator[None]:
     # Startup checks
     logger.info(settings.project_version)
     logger.info(settings.base.__repr__())
@@ -53,6 +58,9 @@ app = FastAPI(
     version=settings.base.version,
     debug=settings.is_debug,
     lifespan=lifespan,
+    docs_url="/docs" if settings.exposes_api_docs else None,
+    redoc_url="/redoc" if settings.exposes_api_docs else None,
+    openapi_url="/openapi.json" if settings.exposes_api_docs else None,
 )
 
 # Register global exception handlers

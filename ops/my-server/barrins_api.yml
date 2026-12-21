@@ -79,6 +79,15 @@
       fastapi_backend_git_branch: "{{ env_branch }}"
       fastapi_backend_entrypoint: "app.main:app"
       fastapi_backend_env_file: "{{ backend_env_file }}"
+      # Above the role's 1G default: the daily MTGJSON import (04:00 UTC)
+      # runs inside this process. Production's memory.peak was 2.52 GB
+      # between the 2026-12-20 09:53 restart and 2026-12-21 (no OOM kill
+      # in between, so normal operation), against ~0.5 GB of anon memory
+      # at rest. 3G leaves room above that peak and still stops a runaway
+      # long before the host (7.6 GiB + 2 GiB swap) runs out. Re-read
+      # memory.peak after a few weeks before tightening
+      # (see roles/fastapi_backend/README.md).
+      fastapi_backend_memory_max: 3G
 
     # Daily 04:00 UTC MTGJSON reference-data refresh (S8, decided
     # 2026-08-13 — see docs/project/v2.0.0-bump/s8-mtgjson-ingestion-pipeline/).

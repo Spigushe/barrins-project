@@ -1,7 +1,49 @@
 # Changelog
 
+<!-- cspell:ignore empy -->
+
 Format: Keep a Changelog + Semantic Versioning — see the Changelog
 section of the docs site for details.
+
+## [2.1.0] - 2026-12-21
+
+### Added
+
+- `scripture-scrape.yml` `workflow_dispatch` inputs for incident
+  recovery: each leg (MTGO, MTGTop8, gap-check, sweep) can be switched
+  off on its own, and its CLI arguments set from the run form or `gh`
+  (`mtgo_date_from`/`mtgo_date_to`, `mtgo_force`, `mtgtop8_id_from`,
+  `mtgtop8_span`, `gap_check`, `sweep_mode`, `sweep_days`,
+  `sweep_fast_forward`). Inputs are validated before any checkout and the
+  resolved parameters are written to the run summary. Scheduled runs are
+  unchanged. See
+  `docs/content/service/barrins_scripture/incidents/2026-11-19-archive-push-token-expiry.md`.
+
+### Changed
+
+- The sweep now skips files whose `tournament.format` is not in the new
+  `INGEST_FORMATS` constant (`{"Duel Commander"}`, mirrors `barrins_api`'s
+  `scripture_ingest_formats` default) — every `bs_*` reader is DC-only,
+  so POSTing the other seven scraped formats just burned an HTTP + DB
+  round trip each. Skipped files are reported as `filtered` in the final
+  `sweep done` log line (neither `succeeded` nor `failed`). A file with
+  no `format` field still posts, to be rejected server-side. Context:
+  a full-archive replay of all eight formats filled the production disk
+  on 2026-09-06 (see the ops incident of that date).
+
+### Fixed
+
+- `parsers.mtgtop8.get_notes`: mtgtop8.com's `explain_deck=Y` "explain
+  this deck" endpoint has been returning `500` for every deck since
+  ~2026-09-01, and the resulting `HTTPError` was aborting the entire
+  deck (and tournament) build — silently, since the per-tournament
+  exception handler in `services.mtgtop8.consumer` logs and moves on
+  rather than failing the run. Zero MTGTop8 tournaments were archived
+  for ~17 days as a result. Notes are cosmetic, not core deck data, so a
+  failed notes fetch now degrades to `""` instead of failing the scrape.
+  After 5 consecutive failures in a run the notes endpoint is skipped
+  for the rest of that run (circuit breaker, reset per run).
+  See `docs/content/service/barrins_scripture/incidents/2026-09-18-mtgtop8-explain-deck-500.md`.
 
 ## [2.0.0] "Morningtide" - 2026-09-06
 

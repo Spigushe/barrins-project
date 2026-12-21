@@ -260,6 +260,116 @@ class TestVerifyToken:
 
 
 # ---------------------------------------------------------------------------
+# verify_token — audience (ADR-21 app session tokens)
+# ---------------------------------------------------------------------------
+def app_session_claims(aud: str = "karn_jupyter") -> dict[str, Any]:
+    return {
+        "type": "app_session",
+        "account_type": "user",
+        "aud": aud,
+        "auth_time": int(time.time()),
+        "iat": int(time.time()),
+        "role": "ml_developer",
+        "email": None,
+    }
+
+
+class TestAudience:
+    @respx.mock
+    async def test_matching_audience_accepted(self, private_key: RSAPrivateKey):
+        mock_jwks(private_key)
+        cache = JWKSCache(SERVICE_URL)
+        claims = app_session_claims()
+        token = make_token(private_key, claims=claims)
+
+        principal = await verify_token(
+            token,
+            cache,
+            expected_account_type="user",
+            expected_token_type="app_session",
+            expected_audience="karn_jupyter",
+        )
+
+        assert principal.audience == "karn_jupyter"
+        assert principal.token_type == "app_session"
+        assert principal.role == "ml_developer"
+        assert principal.issued_at == claims["iat"]
+
+    @respx.mock
+    async def test_other_audience_rejected(self, private_key: RSAPrivateKey):
+        mock_jwks(private_key)
+        cache = JWKSCache(SERVICE_URL)
+        token = make_token(private_key, claims=app_session_claims(aud="other_app"))
+        with pytest.raises(InvalidToken):
+            await verify_token(
+                token,
+                cache,
+                expected_account_type="user",
+                expected_token_type="app_session",
+                expected_audience="karn_jupyter",
+            )
+
+    @respx.mock
+    async def test_token_with_aud_rejected_when_no_audience_expected(
+        self, private_key: RSAPrivateKey
+    ):
+        """An app session token must never pass for an ordinary bearer."""
+        mock_jwks(private_key)
+        cache = JWKSCache(SERVICE_URL)
+        token = make_token(private_key, claims={"aud": "karn_jupyter"})
+        with pytest.raises(InvalidToken):
+            await verify_token(token, cache, expected_account_type="user")
+
+    @respx.mock
+    async def test_missing_aud_rejected_when_audience_expected(
+        self, private_key: RSAPrivateKey
+    ):
+        mock_jwks(private_key)
+        cache = JWKSCache(SERVICE_URL)
+        token = make_token(private_key, claims={"type": "app_session"})
+        with pytest.raises(InvalidToken):
+            await verify_token(
+                token,
+                cache,
+                expected_account_type="user",
+                expected_token_type="app_session",
+                expected_audience="karn_jupyter",
+            )
+
+    @respx.mock
+    async def test_access_token_without_iat_has_no_issued_at(
+        self, private_key: RSAPrivateKey
+    ):
+        mock_jwks(private_key)
+        cache = JWKSCache(SERVICE_URL)
+        principal = await verify_token(
+            make_token(private_key), cache, expected_account_type="user"
+        )
+        assert principal.issued_at is None
+        assert principal.audience is None
+
+    @respx.mock
+    async def test_dependency_enforces_audience(self, private_key: RSAPrivateKey):
+        mock_jwks(private_key)
+        app = _app_with(
+            make_verify_dependency(
+                JWKSCache(SERVICE_URL),
+                expected_account_type="user",
+                expected_token_type="app_session",
+                expected_audience="karn_jupyter",
+            )
+        )
+        good = make_token(private_key, claims=app_session_claims())
+        bad = make_token(private_key, claims=app_session_claims(aud="other_app"))
+
+        ok = await _call(app, {"Authorization": f"Bearer {good}"})
+        ko = await _call(app, {"Authorization": f"Bearer {bad}"})
+
+        assert ok.status_code == 200
+        assert ko.status_code == 401
+
+
+# ---------------------------------------------------------------------------
 # JWKSCache behaviour
 # ---------------------------------------------------------------------------
 class TestJWKSCache:

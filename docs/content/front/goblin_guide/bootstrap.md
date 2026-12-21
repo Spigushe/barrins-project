@@ -93,6 +93,7 @@ building (constitution §16.2).
 | Delete account | `DELETE /api/v1/users/me` | [§8.6](../../back/barrins_identity/integration.md#86-delete-account) |
 | Per-app preferences (on behalf of another app) | `GET`/`PUT /api/v1/users/me/settings/{app_key}` | [§4.5](../../back/barrins_identity/integration.md#45-per-app-settings) |
 | (admin) Service-account management | `POST`/`GET /api/v1/service-accounts`, `/revoke` | [§4.6](../../back/barrins_identity/integration.md#46-service-accounts) |
+| SSO handoff to a gated app — `/sso?app=<key>&state=<state>` (ADR-21): sign in if needed, then follow identity's redirect; `403` → "can't open" screen | `POST /api/v1/sso/authorize` | [§4.10](../../back/barrins_identity/integration.md#410-goblin-guide-sso-handoff-adr-21), [§8.8](../../back/barrins_identity/integration.md#88-proxy-gate-goblin-guide-sso) |
 
 `GET /api/v1/auth/me` backs the "who am I" header/context on every
 authenticated screen.

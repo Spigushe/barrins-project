@@ -20,7 +20,11 @@ token theme.
 > delete), and admin service-account management at `/service-accounts`
 > (`ServiceAccountsScreen` — admin-gated list, create, revoke; a
 > `?next=`-aware `RequireAuth` bounce for logged-out visitors, an
-> in-app access panel for non-admins). Mounted in `tamiyo_scroll`
+> in-app access panel for non-admins). `/sso?app=<key>&state=<state>`
+> is the Goblin Guide side of the SSO handoff to gate-protected apps
+> (ADR-21): it signs the user in if needed, calls
+> `POST /api/v1/sso/authorize` once and follows the redirect identity
+> returns, or shows why the account can't open the app. Mounted in `tamiyo_scroll`
 > (rollout Phase 7+8); `tolaria_news` stays unauthenticated by design
 > (`Q-02` open). Deploy playbook: `ops/my-server/goblin_guide.yml`.
 

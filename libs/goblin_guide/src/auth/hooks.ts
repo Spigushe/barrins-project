@@ -17,6 +17,7 @@ import type {
   ServiceAccount,
   ServiceAccountCreated,
   SignupResponse,
+  SsoAuthorizeResponse,
   TokenPair,
 } from './schemas'
 
@@ -292,5 +293,27 @@ export function useRevokeServiceAccount(): UseMutationResult<void, Error, string
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: SERVICE_ACCOUNTS_QUERY_KEY })
     },
+  })
+}
+
+export interface SsoAuthorizeVariables {
+  applicationKey: string
+  state: string
+}
+
+/**
+ * `POST /api/v1/sso/authorize` — Goblin Guide SSO handoff (ADR-21). A
+ * mutation, not a query: every call issues a fresh single-use code, so it
+ * must never be cached or retried automatically.
+ */
+export function useSsoAuthorize(): UseMutationResult<
+  SsoAuthorizeResponse,
+  Error,
+  SsoAuthorizeVariables
+> {
+  const { client } = useIdentityContext()
+  return useMutation({
+    mutationFn: ({ applicationKey, state }: SsoAuthorizeVariables) =>
+      client.ssoAuthorize(applicationKey, state),
   })
 }

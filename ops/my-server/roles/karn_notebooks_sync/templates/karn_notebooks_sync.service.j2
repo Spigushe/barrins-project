@@ -1,0 +1,51 @@
+# Managed by Ansible (karn_notebooks_sync role). One-way push of the Karn
+# Jupyter notebooks, outputs stripped, to {{ karn_notebooks_sync_config.repo }}.
+# Started hourly by karn_notebooks_sync.timer, on demand with
+# `systemctl start karn_notebooks_sync.service`, and first in every
+# karn_jupyter.yml run.
+[Unit]
+Description=Push the Karn Jupyter notebooks to {{ karn_notebooks_sync_config.repo }}
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Root, only to read the notebooks folder (karn_jupyter, mode 0700): every
+# capability but CAP_DAC_READ_SEARCH is dropped. The script never follows a
+# link and only reads files owned by karn_jupyter.
+User=root
+Environment=HOME={{ karn_notebooks_sync_config.state_dir }}
+Environment=GIT_TERMINAL_PROMPT=0
+Environment="GIT_SSH_COMMAND=ssh -i {{ karn_notebooks_sync_config.deploy_key }} -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile={{ karn_notebooks_sync_config.known_hosts }}"
+ExecStart=/usr/bin/python3 {{ karn_notebooks_sync_config.script_dir }}/karn_notebooks_sync.py \
+  --source {{ karn_notebooks_sync_config.source_dir }} \
+  --owner {{ karn_notebooks_sync_config.source_owner }} \
+  --checkout {{ karn_notebooks_sync_config.checkout }} \
+  --remote git@github.com:{{ karn_notebooks_sync_config.repo }}.git \
+  --branch {{ karn_notebooks_sync_config.branch }} \
+  --subdir {{ karn_notebooks_sync_config.target_subdir }}
+TimeoutStartSec=10min
+UMask=0077
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths={{ karn_notebooks_sync_config.state_dir }}
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

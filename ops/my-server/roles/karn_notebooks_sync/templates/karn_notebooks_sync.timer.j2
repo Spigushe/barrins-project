@@ -1,0 +1,12 @@
+# Managed by Ansible (karn_notebooks_sync role).
+[Unit]
+Description=Hourly push of the Karn Jupyter notebooks
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=120
+# A tick missed while the host was down runs at the next boot.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

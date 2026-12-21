@@ -24,6 +24,13 @@ verification logic. It is imported, never deployed — hence `libs/`, not
 - **`make_verify_dependency(cache, *, expected_account_type, ...)`** — a
   FastAPI dependency wrapping `verify_token`; `401` with
   `WWW-Authenticate: Bearer` for a bad token, `403` for a missing scope.
+- **`expected_audience`** (both functions, optional) — for app session
+  tokens of the Goblin Guide SSO handoff (ADR-21): pass
+  `expected_token_type="app_session"` and the application key; the token's
+  `aud` must match, and `VerifiedPrincipal.audience` / `.issued_at` are
+  set. Left at `None` (the default, unchanged behaviour), any token that
+  carries an `aud` is rejected — an app session token never passes for an
+  ordinary bearer.
 
 It does **not** re-check `token_version` (`tkv`) — a stateless verifier
 can't. A consumer that needs revocation faster than the access-token TTL

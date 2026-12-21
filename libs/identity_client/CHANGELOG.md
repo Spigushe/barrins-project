@@ -3,7 +3,18 @@
 Format: Keep a Changelog + Semantic Versioning — see the Changelog
 section of the docs site for details.
 
-## [Unreleased]
+## [2.1.0] - 2026-12-21
+
+### Added
+
+- Optional `expected_audience` on `verify_token` and
+  `make_verify_dependency` (ADR-21): verifies the `aud` of app session
+  tokens issued by identity's SSO handoff. `VerifiedPrincipal` gains
+  `audience` and `issued_at` (both `None` by default). Default behaviour
+  is unchanged; a token carrying `aud` is still rejected when no audience
+  is expected.
+
+## [2.0.0] "Morningtide" - 2026-09-06
 
 ### Added
 
