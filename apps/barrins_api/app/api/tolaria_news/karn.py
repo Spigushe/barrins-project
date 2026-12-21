@@ -15,7 +15,7 @@ import binascii
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, status
 
 from app.database.session import DatabaseSession
 from app.models.karn import KTWindowKind
@@ -114,9 +114,13 @@ def _decode_cursor(cursor: str | None) -> int:
     try:
         offset = int(base64.urlsafe_b64decode(cursor.encode()).decode())
     except (ValueError, binascii.Error) as exc:
-        raise HTTPException(status_code=400, detail="Invalid cursor") from exc
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid cursor"
+        ) from exc
     if offset < 0:
-        raise HTTPException(status_code=400, detail="Invalid cursor")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid cursor"
+        )
     return offset
 
 
@@ -141,7 +145,9 @@ async def _snapshot(
             with_card_details=with_card_details,
         )
     except read.WindowNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="No run for that window") from exc
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="No run for that window"
+        ) from exc
 
 
 @router.get("/metagame", response_model=Envelope[MetagameSnapshot])

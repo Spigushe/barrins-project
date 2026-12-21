@@ -240,7 +240,9 @@ PasswordStr = Annotated[
 `PASSWORD_PATTERN` is the single source of truth for both backend and
 frontend: the frontend can read it straight from `GET /openapi.json`
 (`components.schemas.UserCreate.properties.password.pattern`) instead of
-re-implementing the rule.
+re-implementing the rule. `/openapi.json` (like `/docs` and `/redoc`) is
+only served outside production since the 2026-12-20 incident, so this is a
+build-time/development source, never a runtime fetch against production.
 
 ### Schemas
 
