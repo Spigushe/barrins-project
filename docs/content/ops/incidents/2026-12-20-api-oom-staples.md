@@ -137,9 +137,15 @@ and a single request was enough.
   well under its `1G` default.
 - [x] `ansible-playbook setup.yml --tags swap` on the host (2026-12-21):
   2 GiB swap active, `vm.swappiness=10`.
-- [ ] Find what drove `api.service` to 2.52 GB after the restart: the
-  MTGJSON import, or another heavy request on the old code (check
-  `journalctl -u api` around the import and nginx's access log).
+- [x] What drove `api.service` to 2.52 GB after the restart: the old
+  `list_staples` served 8 `/decks/staples` requests of 36-41 s each
+  between 18:21 and 21:19 UTC on 2026-12-20, and the MTGJSON import
+  (`POST /api/v1/mtgjson/import`) took 126.5 s at 04:13 on 2026-12-21.
+  `memory.peak` cannot tell them apart; the incident's single staples
+  request reached 2.45 GB, so staples is the likely source.
+- [ ] A few days after v2.0.1 is deployed (the deploy restarts the unit
+  and resets `memory.peak`), re-read `memory.peak` to size `MemoryMax`
+  on the new code, MTGJSON import included.
 - [ ] Each FastAPI unit only gets its `MemoryMax=` when its own playbook
   next runs (`barrins_api.yml` both environments, `barrins_identity.yml`,
   `karn_jupyter.yml` for its gate).
