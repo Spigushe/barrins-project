@@ -113,8 +113,9 @@ and a single request was enough.
   (2,495 decks, 230,114 deck-card lines): unfiltered request 2.1 s and
   3.4 MB of Python memory at peak; worst case (both floors at 0) 8.9 s,
   40 MB. Memory no longer grows with the window; time still does.
-- [x] `/docs`, `/redoc`, `/openapi.json` not served in production; `GET /`
-  answers `404` there instead of redirecting to `/docs` (same branch).
+- [x] `/docs`, `/redoc`, `/openapi.json` not served in production, on
+  `barrins_api` and on `barrins_identity`; `GET /` answers `404` there
+  instead of redirecting to `/docs` (same branch).
 - [x] `pool_recycle=1800` on `barrins_api`'s engine, so backends that grew
   are closed within 30 minutes (same branch).
 - [x] `roles/swap/` (2G, `vm.swappiness=10`) and `MemoryMax=` on every
@@ -123,8 +124,9 @@ and a single request was enough.
 
 ## Follow-ups
 
-- [ ] Release and deploy `barrins_api` with the three code fixes
-  (production deploys the latest release tag only).
+- [ ] Release and deploy `barrins_api` with the three code fixes, and
+  `barrins_identity` with its hidden docs (production deploys the latest
+  release tag only).
 - [ ] Calibrate `barrins_api`'s `MemoryMax`: read
   `/sys/fs/cgroup/system.slice/api.service/memory.peak` (peak since the
   09:53 restart, tonight's MTGJSON import included) before deploying the
@@ -139,9 +141,12 @@ and a single request was enough.
 - [ ] Decide whether staples needs a response cache or a tighter
   per-route limit: its cost is now Postgres CPU, still proportional to
   the window on production's full history.
-- [ ] `barrins_identity` still serves `/docs` and `/openapi.json` in
-  production (Agent 6 decision; its schemas document `/openapi.json` as a
-  consumer-facing source).
+- [ ] `barrins_identity`'s password and username rules are documented as
+  readable by consumers from `GET /openapi.json` (comment in
+  `app/schemas/auth.py`, `front/goblin_guide/bootstrap.md`,
+  `back/barrins_api/auth_roles.md`); in production that route now answers
+  `404`. No frontend reads it at runtime; reword those references to
+  point at staging's `/openapi.json` or at the schema module itself.
 - [ ] Post-deploy checks can no longer read production's `/openapi.json`
   (the 2026-09-06 incident did); use staging's.
 - [ ] Unrelated, seen during the investigation: `barrins-codex.org`,
