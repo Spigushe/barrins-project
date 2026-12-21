@@ -46,6 +46,12 @@ class AppSettings(BaseSettings):
         return self.base.environment == "production"
 
     @property
+    def exposes_api_docs(self) -> bool:
+        """Whether /docs, /redoc and /openapi.json are served: everywhere
+        but production, where they would map every route for a crawler."""
+        return not self.is_production
+
+    @property
     def is_debug(self) -> bool:
         """Check if debug mode is enabled."""
         return self.base.debug
