@@ -3,7 +3,7 @@
 Format: Keep a Changelog + Semantic Versioning — see the Changelog
 section of the docs site for details.
 
-## [Unreleased]
+## [2.1.0] - 2026-12-21
 
 ### Added
 
@@ -23,6 +23,14 @@ section of the docs site for details.
   - Migration `b8c9d0e1f2a3`: `applications.sso_redirect_uri`, table
     `sso_handoff_codes`, callback registered for `karn_jupyter`. Additive
     only.
+
+### Security
+
+- `/docs`, `/redoc` and `/openapi.json` are no longer served in
+  production, and `GET /` answers `404` there instead of redirecting to
+  `/docs`. They stay available in development and staging, where
+  consumers can still read the password and username patterns from
+  `GET /openapi.json`.
 
 ## [2.0.0] "Morningtide" - 2026-09-06
 

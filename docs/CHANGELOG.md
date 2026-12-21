@@ -3,7 +3,7 @@
 Format: Keep a Changelog + Semantic Versioning — see the Changelog
 section of the docs site for details.
 
-## [Unreleased]
+## [2.1.0] - 2026-12-21
 
 ### Added
 
@@ -22,6 +22,15 @@ section of the docs site for details.
   `ops/incidents/2026-09-06-postgres-disk-full-scripture-sweep.md`, which
   the incidents index already linked but the nav did not.
 - `docs/cspell.json`: `netlink`, `asgi`, `nodelay`, `nosniff`.
+- #123/#124 structured match-log scoping: full Context/Alternatives/
+  Decisions/Consequences write-up for per-game mulligan/misplay
+  tracking (`docs/project/issue-scoping/123-124-structured-match-log.md`),
+  including a recorded 6-agent review (Agents 0-4, 6) that corrected two
+  design bugs before implementation started. New
+  `docs/project/v2.0.0-bump/t16-goblin-guide-feature-gates/index.md`
+  tracker scoping the deferred admin gate-engine item (5 open decisions,
+  not yet resolved, explicitly non-blocking for #123/#124); project
+  index gains the T16 row.
 
 ### Changed
 
@@ -105,15 +114,6 @@ section of the docs site for details.
   doc updates (`Barrin`, `checkpointing`, `datname`, `dawidd`, `ILIKE`,
   `lookback`, `lsclusters`, `macrotype`, `mainboard`, `ondelete`,
   `pipefail`, among others).
-- #123/#124 structured match-log scoping: full Context/Alternatives/
-  Decisions/Consequences write-up for per-game mulligan/misplay
-  tracking (`docs/project/issue-scoping/123-124-structured-match-log.md`),
-  including a recorded 6-agent review (Agents 0-4, 6) that corrected two
-  design bugs before implementation started. New
-  `docs/project/v2.0.0-bump/t16-goblin-guide-feature-gates/index.md`
-  tracker scoping the deferred admin gate-engine item (5 open decisions,
-  not yet resolved, explicitly non-blocking for #123/#124); project
-  index gains the T16 row.
 
 ### Changed
 

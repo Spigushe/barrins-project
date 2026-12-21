@@ -3,7 +3,7 @@
 Format: Keep a Changelog + Semantic Versioning — see the Changelog
 section of the docs site for details.
 
-## [Unreleased]
+## [2.1.0] - 2026-12-21
 
 ### Added
 
@@ -55,7 +55,6 @@ section of the docs site for details.
 - `fastapi_backend_run_migrations` (default `true`) on the
   `fastapi_backend` role: `false` skips `alembic upgrade head` for an app
   with no database (the identity gate).
-
 - `ops/my-server/scripts/replay_scripture_sweep.sh`: replays Barrin's
   Scripture's sweep (archive to `POST /internal/scripture/ingest`) over
   the last `DAYS` days from any host with git + uv, typically the VPS.
@@ -64,6 +63,24 @@ section of the docs site for details.
   prompted without echo, idempotent. Does not scrape (mtgo.com blocks the
   VPS IP, ADR-12). See
   `docs/content/service/barrins_scripture/incidents/2026-11-19-archive-push-token-expiry.md`.
+
+### Changed
+
+- `roles/scripture_scraper/` (ADR-12): the teardown path
+  (`scripture_scraper_teardown: true`, already set in
+  `barrins_scripture.yml`) was applied to the production host on
+  2026-09-18 via `ansible-playbook barrins_scripture.yml -e
+  deploy_env=production`. The `barrins_scripture`/`barrins_scripture_sweep`
+  timers, wrapper scripts, archive clone and app checkout are gone
+  (verified on the host); scraping and the sweep now run only from
+  `.github/workflows/scripture-scrape.yml`. Known quirk: `teardown.yml`
+  is not idempotent against an already-torn-down host (the first
+  stop/disable task fails on missing units) — documented in the role's
+  README, not fixed.
+
+## [2.0.0] "Morningtide" - 2026-09-06
+
+### Added
 
 - `ops/my-server/barrins_scripture.yml` + a new
   `ops/my-server/roles/scripture_scraper/` role (T1): a `systemd`
@@ -106,17 +123,6 @@ section of the docs site for details.
 
 ### Changed
 
-- `roles/scripture_scraper/` (ADR-12): the teardown path
-  (`scripture_scraper_teardown: true`, already set in
-  `barrins_scripture.yml`) was applied to the production host on
-  2026-09-18 via `ansible-playbook barrins_scripture.yml -e
-  deploy_env=production`. The `barrins_scripture`/`barrins_scripture_sweep`
-  timers, wrapper scripts, archive clone and app checkout are gone
-  (verified on the host); scraping and the sweep now run only from
-  `.github/workflows/scripture-scrape.yml`. Known quirk: `teardown.yml`
-  is not idempotent against an already-torn-down host (the first
-  stop/disable task fails on missing units) — documented in the role's
-  README, not fixed.
 - `.github/workflows/CI.yml` (F9): added `"proj/**"` to both
   `pull_request` and `push` branch triggers. `proj/*` release-integration
   branches previously ran no CI at all — every `proj/v2.0.0-bump` PR
