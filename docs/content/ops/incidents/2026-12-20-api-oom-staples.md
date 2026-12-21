@@ -120,7 +120,7 @@ and a single request was enough.
   are closed within 30 minutes (same branch).
 - [x] `roles/swap/` (2G, `vm.swappiness=10`) and `MemoryMax=` on every
   `fastapi_backend` unit (default `1G`, `barrins_api` `3G`) --
-  branch `proj/ops-memory-limits`, value recalibrated on
+  branch `proj/ops-memory-limits`, value raised on
   `proj/ops-api-memory-max`.
 
 ## Follow-ups
