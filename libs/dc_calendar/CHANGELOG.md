@@ -3,7 +3,7 @@
 Format: Keep a Changelog + Semantic Versioning — see the Changelog
 section of the docs site for details.
 
-## [Unreleased]
+## [2.1.0] - 2026-12-21
 
 ### Fixed
 
@@ -17,6 +17,8 @@ section of the docs site for details.
   first day), and `banlist_period_number` reads the anchor month from the
   day before `date_from`, since `date_from` can now fall in an even
   month.
+
+## [2.0.0] "Morningtide" - 2026-09-06
 
 ### Added
 

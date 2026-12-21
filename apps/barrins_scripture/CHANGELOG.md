@@ -5,7 +5,7 @@
 Format: Keep a Changelog + Semantic Versioning — see the Changelog
 section of the docs site for details.
 
-## [Unreleased]
+## [2.1.0] - 2026-12-21
 
 ### Added
 
@@ -18,6 +18,18 @@ section of the docs site for details.
   resolved parameters are written to the run summary. Scheduled runs are
   unchanged. See
   `docs/content/service/barrins_scripture/incidents/2026-11-19-archive-push-token-expiry.md`.
+
+### Changed
+
+- The sweep now skips files whose `tournament.format` is not in the new
+  `INGEST_FORMATS` constant (`{"Duel Commander"}`, mirrors `barrins_api`'s
+  `scripture_ingest_formats` default) — every `bs_*` reader is DC-only,
+  so POSTing the other seven scraped formats just burned an HTTP + DB
+  round trip each. Skipped files are reported as `filtered` in the final
+  `sweep done` log line (neither `succeeded` nor `failed`). A file with
+  no `format` field still posts, to be rejected server-side. Context:
+  a full-archive replay of all eight formats filled the production disk
+  on 2026-09-06 (see the ops incident of that date).
 
 ### Fixed
 
@@ -95,15 +107,6 @@ section of the docs site for details.
   (driver lifecycle moved to the caller: `scrape_mtgo` and
   `scripts.mtgo_empty_decks.scrape_tournaments_without_decks`, the two
   places that create drivers for it).
-- The sweep now skips files whose `tournament.format` is not in the new
-  `INGEST_FORMATS` constant (`{"Duel Commander"}`, mirrors `barrins_api`'s
-  `scripture_ingest_formats` default) — every `bs_*` reader is DC-only,
-  so POSTing the other seven scraped formats just burned an HTTP + DB
-  round trip each. Skipped files are reported as `filtered` in the final
-  `sweep done` log line (neither `succeeded` nor `failed`). A file with
-  no `format` field still posts, to be rejected server-side. Context:
-  a full-archive replay of all eight formats filled the production disk
-  on 2026-09-06 (see the ops incident of that date).
 
 ### Fixed
 

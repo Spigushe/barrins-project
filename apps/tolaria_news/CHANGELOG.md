@@ -3,7 +3,7 @@
 Format: Keep a Changelog + Semantic Versioning — see the Changelog
 section of the docs site for details.
 
-## [2.0.0] "Morningtide" - 2026-09-06
+## [2.1.0] - 2026-12-21
 
 ### Added
 
@@ -15,6 +15,35 @@ section of the docs site for details.
   feature flag. A deliberate, documented exception to constitution §4.1
   (generic MTG probability toy, no ecosystem data — see
   `docs/project/tolaria-west-easter-egg.md`).
+
+### Changed
+
+- Landing page: the last hardcoded figures are now live from the BFF.
+  The third headline count is "command zones charted" (distinct
+  commander / partner-pair combinations, from `GET /bff/tolaria-news/stats`'s
+  new `command_zones_count`) — shown always, no longer a
+  flag-gated placeholder. The viz-panel's two Karn Tablets callouts read
+  `GET /bff/tolaria-news/metagame?window=rolling_30d`: the #1 archetype by
+  share (name + share) and the backend-selected `fastest_rising` archetype
+  (name + share-point growth, replacing the invented "winrate ↑ 2.4%").
+  Each hides itself when its datum is absent (no clustering run yet, or
+  nothing rising). The `n = 286` "midrange-value" callout stays static —
+  Karn Tablets has no macro-archetype definitions yet. All Karn callouts
+  remain behind `VITE_FEATURE_KARN_TABLETS`.
+
+### Fixed
+
+- MTGO Leagues publish no player-count header, so the scraper records
+  `players: 0` for them. The tournament list and detail views showed a
+  literal **0**, which reads as a real turnout of zero; they now show an
+  em dash for the "not reported" case. Gated on the same rule the
+  backend uses to classify a league (`size_bucket_condition`, bucket
+  `"leagues"`: source `mtgo`, `players == 0`, name contains `"League"`).
+
+## [2.0.0] "Morningtide" - 2026-09-06
+
+### Added
+
 - Real React 19 + Vite + TypeScript app (T5), replacing the placeholder.
   Public, read-only, no auth — calls only `barrins_api`'s Tolaria News BFF
   (`/bff/tolaria-news/*`, T4): tournament list/detail (Decks/Standings/
@@ -70,30 +99,6 @@ karnTablets.ts` reconciled against the live response shape. All three
     staple lands). Same prev/next period stepper as `/metagame`, plus
     cursor pagination (Previous / Next, page size 20); pagination resets
     when the window (kind or period) changes.
-
-### Changed
-
-- Landing page: the last hardcoded figures are now live from the BFF.
-  The third headline count is "command zones charted" (distinct
-  commander / partner-pair combinations, from `GET /bff/tolaria-news/stats`'s
-  new `command_zones_count`) — shown always, no longer a
-  flag-gated placeholder. The viz-panel's two Karn Tablets callouts read
-  `GET /bff/tolaria-news/metagame?window=rolling_30d`: the #1 archetype by
-  share (name + share) and the backend-selected `fastest_rising` archetype
-  (name + share-point growth, replacing the invented "winrate ↑ 2.4%").
-  Each hides itself when its datum is absent (no clustering run yet, or
-  nothing rising). The `n = 286` "midrange-value" callout stays static —
-  Karn Tablets has no macro-archetype definitions yet. All Karn callouts
-  remain behind `VITE_FEATURE_KARN_TABLETS`.
-
-### Fixed
-
-- MTGO Leagues publish no player-count header, so the scraper records
-  `players: 0` for them. The tournament list and detail views showed a
-  literal **0**, which reads as a real turnout of zero; they now show an
-  em dash for the "not reported" case. Gated on the same rule the
-  backend uses to classify a league (`size_bucket_condition`, bucket
-  `"leagues"`: source `mtgo`, `players == 0`, name contains `"League"`).
 
 ### Notes
 

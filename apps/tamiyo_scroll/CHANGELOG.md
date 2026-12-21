@@ -5,6 +5,64 @@
 Format: Keep a Changelog + Semantic Versioning — see the Changelog
 section of the docs site for details.
 
+## [2.1.0] - 2026-12-21
+
+### Added
+
+- Fold/unfold control on the Decklist tab's "Current decklist" section
+  (S19): a chevron toggle in the section header collapses the card
+  tables, keeping the header — version badge, status legend, "Download
+  report (PDF)", and the "Card change being considered" block — as the
+  anchor to unfold from. The choice is remembered per browser
+  (`localStorage`, not synced to the account), and defaults to expanded
+  for now.
+- Structured per-game match log (GitHub issues #123, #124): `MatchForm`'s
+  per-game data moves from flat `game1/2/3`/`on_play` fields to a
+  `games[]` array, each side's mulligans/misplays now an ordered list
+  of individually-commented events instead of a counter or a single
+  note. A new moderator+-gated stepper UI (`lib/roles.ts`'s
+  `roleMeetsFloor` ordinal check — a UX convenience only, the backend's
+  field-level `403` is the real boundary) logs each mulligan/misplay
+  live as it happens: "+1" immediately appends a blank-comment entry,
+  each entry gets its own independently editable inline comment.
+  Play/Draw for games 2/3 now defaults from the previous game's result
+  (loser-chooses-play convention), stays manually overridable, and is
+  never silently overwritten by a later edit to the earlier game. New
+  `avg_hand_size`/`avg_misplays` stat tiles on the session comparison
+  card.
+
+### Changed
+
+- Tested cards' Removed-Card / Added-Card suggestion dropdowns
+  (`CardNameField`) are keyboard-navigable: the input is a proper
+  `role="combobox"` over a `role="listbox"`, up/down move a highlight
+  through the suggestions (wrapping at the ends), Enter commits the
+  highlighted one, Escape closes the list. Arrowing only moves
+  `aria-activedescendant`, never the input text, so it can't clobber
+  free-text entry; mouse selection is unchanged.
+- Tested cards' Added-Card search (`searchCardsByNamePrefix`) now passes
+  `exclude_banned_in=duelcommander`, so a card banned in Duel Commander
+  no longer appears as a suggestion (the card log is a DC deck-tuning
+  tool — a banned card is never a valid swap-in). Free-text entry is
+  unaffected; cards MTGJSON doesn't track for the format still suggest.
+- Version history diff (`VersionHistorySection`), with "Show decklist
+  change log" on: changed cards that share a matched card-test note are
+  now grouped under that note as a heading (removed lines before added
+  within each group), instead of repeating the note under every line.
+  A card whose note matches nothing, or every card when the setting is
+  off, still renders as the flat diff list — now under an "Other
+  changes" sub-header when at least one comment group is shown above
+  it. Presentation only; grouping key is the note text the diff
+  already carries, no API change.
+
+### Fixed
+
+- A session's type (tournament/training) can now be changed after
+  creation (GitHub issue #126) — the `SessionEditFields` form (main
+  table + archived dialog) gained a Type control, and `draftToPatch`
+  now sends `type`. The control existed only in the "New session" form
+  before, so a session mislabeled at creation had no correction path.
+
 ## [2.0.0] "Morningtide" - 2026-09-06
 
 ### Added
@@ -213,51 +271,9 @@ section of the docs site for details.
   — old `/app/*` links still resolve, redirected to the flattened path.
   The post-login/first-access landing tab is now Tracker (BO3 Tracking),
   not Metagame.
-- Fold/unfold control on the Decklist tab's "Current decklist" section
-  (S19): a chevron toggle in the section header collapses the card
-  tables, keeping the header — version badge, status legend, "Download
-  report (PDF)", and the "Card change being considered" block — as the
-  anchor to unfold from. The choice is remembered per browser
-  (`localStorage`, not synced to the account), and defaults to expanded
-  for now.
-- Structured per-game match log (GitHub issues #123, #124): `MatchForm`'s
-  per-game data moves from flat `game1/2/3`/`on_play` fields to a
-  `games[]` array, each side's mulligans/misplays now an ordered list
-  of individually-commented events instead of a counter or a single
-  note. A new moderator+-gated stepper UI (`lib/roles.ts`'s
-  `roleMeetsFloor` ordinal check — a UX convenience only, the backend's
-  field-level `403` is the real boundary) logs each mulligan/misplay
-  live as it happens: "+1" immediately appends a blank-comment entry,
-  each entry gets its own independently editable inline comment.
-  Play/Draw for games 2/3 now defaults from the previous game's result
-  (loser-chooses-play convention), stays manually overridable, and is
-  never silently overwritten by a later edit to the earlier game. New
-  `avg_hand_size`/`avg_misplays` stat tiles on the session comparison
-  card.
 
 ### Changed
 
-- Tested cards' Removed-Card / Added-Card suggestion dropdowns
-  (`CardNameField`) are keyboard-navigable: the input is a proper
-  `role="combobox"` over a `role="listbox"`, up/down move a highlight
-  through the suggestions (wrapping at the ends), Enter commits the
-  highlighted one, Escape closes the list. Arrowing only moves
-  `aria-activedescendant`, never the input text, so it can't clobber
-  free-text entry; mouse selection is unchanged.
-- Tested cards' Added-Card search (`searchCardsByNamePrefix`) now passes
-  `exclude_banned_in=duelcommander`, so a card banned in Duel Commander
-  no longer appears as a suggestion (the card log is a DC deck-tuning
-  tool — a banned card is never a valid swap-in). Free-text entry is
-  unaffected; cards MTGJSON doesn't track for the format still suggest.
-- Version history diff (`VersionHistorySection`), with "Show decklist
-  change log" on: changed cards that share a matched card-test note are
-  now grouped under that note as a heading (removed lines before added
-  within each group), instead of repeating the note under every line.
-  A card whose note matches nothing, or every card when the setting is
-  off, still renders as the flat diff list — now under an "Other
-  changes" sub-header when at least one comment group is shown above
-  it. Presentation only; grouping key is the note text the diff
-  already carries, no API change.
 - Authentication is now entirely `barrins_identity`'s: `api/client.ts`
   reads its `Bearer` from the shared identity token store and does its
   `401` refresh through the identity client; `ProtectedRoute` /
@@ -324,11 +340,6 @@ section of the docs site for details.
 
 ### Fixed
 
-- A session's type (tournament/training) can now be changed after
-  creation (GitHub issue #126) — the `SessionEditFields` form (main
-  table + archived dialog) gained a Type control, and `draftToPatch`
-  now sends `type`. The control existed only in the "New session" form
-  before, so a session mislabeled at creation had no correction path.
 - `CardTestsSection`'s Added-Card "not found" hint (S17) now respects
   the "Validate added card exists" setting (S16, off by default) — it
   was flagging every non-Magic card name for decks that never opted

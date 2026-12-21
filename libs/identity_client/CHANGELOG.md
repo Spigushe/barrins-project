@@ -3,7 +3,7 @@
 Format: Keep a Changelog + Semantic Versioning — see the Changelog
 section of the docs site for details.
 
-## [Unreleased]
+## [2.1.0] - 2026-12-21
 
 ### Added
 
@@ -13,6 +13,10 @@ section of the docs site for details.
   `audience` and `issued_at` (both `None` by default). Default behaviour
   is unchanged; a token carrying `aud` is still rejected when no audience
   is expected.
+
+## [2.0.0] "Morningtide" - 2026-09-06
+
+### Added
 
 - Initial package (T10): `JWKSCache` (fetch + monotonic-TTL cache +
   refresh-on-unknown-`kid`), the framework-free `verify_token` returning
