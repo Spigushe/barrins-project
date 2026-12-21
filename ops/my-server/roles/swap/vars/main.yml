@@ -1,0 +1,7 @@
+---
+swap_config:
+  path: "{{ swap_path | default('/swapfile') }}"
+  size: "{{ swap_size | default('2G') }}"
+  # Low: swap is a cushion against a memory spike, not extra RAM. The
+  # kernel keeps anonymous memory in RAM and only spills under pressure.
+  swappiness: "{{ swap_swappiness | default(10) }}"

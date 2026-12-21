@@ -17,5 +17,6 @@ fastapi_backend_config:
   # skips `alembic upgrade head`, which would fail without an alembic.ini.
   run_migrations: "{{ fastapi_backend_run_migrations | default(true) }}"
   env_vars: "{{ fastapi_backend_env | default({}) }}"
+  memory_max: "{{ fastapi_backend_memory_max | default('1G') }}"
   env_file: "{{ fastapi_backend_env_file | default('') }}"
   github_token: "{{ fastapi_backend_github_token | default(github_token) }}"
