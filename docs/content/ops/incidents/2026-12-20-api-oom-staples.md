@@ -48,11 +48,13 @@ was private memory kept after a heavy result set.
 nginx access log (journald), last requests before the freeze:
 
 ```text
-09:43:08  GET /openapi.json                          200  (crawler 34.96.61.31)
+09:43:08  GET /openapi.json                    200  (crawler 34.96.61.31)
 09:43:08-09:43:14  ~45 GETs: every listed route, plus /.env, /.git/config, ...
-09:43:17  GET /bff/tolaria-news/decks/staples        499  (client gave up; handler kept running)
-09:43:19  GET /bff/tolaria-news/decks/staples        301
+09:43:17  GET /bff/tolaria-news/decks/staples  499  (client gave up)
+09:43:19  GET /bff/tolaria-news/decks/staples  301
 ```
+
+The 499 only means the client disconnected: the handler kept running.
 
 No log line at all after 09:43:19 until the OOM kill.
 
