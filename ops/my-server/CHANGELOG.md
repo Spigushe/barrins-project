@@ -7,6 +7,17 @@ section of the docs site for details.
 
 ### Added
 
+- `roles/swap/` (2026-12-20 incident follow-up): a 2G `/swapfile`,
+  enabled now and in `/etc/fstab`, with `vm.swappiness=10`. The host had
+  no swap, so a full RAM froze it for ~9 minutes before the OOM killer
+  acted. New "Provision swap" play in `setup.yml`, tagged `swap` so it
+  runs alone on a live host (`ansible-playbook setup.yml --tags swap`)
+  without the first play's full `apt upgrade`.
+- `fastapi_backend_memory_max` (`roles/fastapi_backend/`, default `1G`):
+  `MemoryMax=` on every FastAPI unit, so a runaway process is killed and
+  restarted by systemd alone instead of exhausting the host. `barrins_api`
+  gets `1536M` (the daily MTGJSON import runs in-process), to recalibrate
+  from the unit's measured `memory.peak`.
 - `ops/my-server/karn_jupyter.yml` + a new `roles/karn_jupyter/` role
   (T9, ADR-21): JupyterLab over Karn Tablets' data at
   `karn-jupyter.barrins-codex.org`, behind an `apps/identity_gate`

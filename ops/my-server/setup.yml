@@ -8,6 +8,17 @@
   roles:
     - role: setup_packages
 
+- name: Provision swap
+  hosts: all
+  become: true
+  gather_facts: false
+  # Tagged so it runs alone on a live host: the first play above runs a
+  # full apt upgrade. `ansible-playbook setup.yml --tags swap`.
+  tags:
+    - swap
+  roles:
+    - role: swap
+
 - name: Generate the server's SSH key pair
   hosts: all
   gather_facts: false

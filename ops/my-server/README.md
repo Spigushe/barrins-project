@@ -46,6 +46,13 @@ ansible-playbook --user <provided_user> initial.yml -k
 ansible-playbook setup.yml
 ```
 
+`setup.yml` also provisions a swap file (`roles/swap/`). On a live host,
+run only that play — the first one does a full `apt upgrade`:
+
+```bash
+ansible-playbook setup.yml --tags swap
+```
+
 ### Specific Commands
 
 #### GitHub Deploy Key
@@ -111,10 +118,10 @@ the roles that match your app:
 | --- | --- | --- |
 | `register_ssl` | Let's Encrypt certificate for a domain (needed by every publicly reachable role below) | `register_ssl_server_name` |
 | `react_frontend` | Node/React (or any `npm run build`-based) static frontend, served by nginx with SPA fallback | `react_frontend_repo`, `react_frontend_server_name`, `react_frontend_build_dir`, `react_frontend_use_release_tag` |
-| `fastapi_backend` | Python/FastAPI API, git-cloned, `uv`/`pip` venv, run via `uvicorn` under systemd | `fastapi_backend_repo`, `fastapi_backend_server_name`, `fastapi_backend_port`, `fastapi_backend_entrypoint`, `fastapi_backend_use_release_tag`, `fastapi_backend_env_file` (secrets, see below) |
+| `fastapi_backend` | Python/FastAPI API, git-cloned, `uv`/`pip` venv, run via `uvicorn` under systemd | `fastapi_backend_repo`, `fastapi_backend_server_name`, `fastapi_backend_port`, `fastapi_backend_entrypoint`, `fastapi_backend_use_release_tag`, `fastapi_backend_env_file` (secrets, see below), `fastapi_backend_memory_max` (default `1G`) |
 | `backend_website` | nginx vhost that serves `dist/` and reverse-proxies everything else to a backend port (pair with `fastapi_backend`) | `backend_website_server_name`, `backend_website_port` |
 
-Other roles (`setup_base_user`, `setup_packages`, `create_ssh_key`) are host
+Other roles (`setup_base_user`, `setup_packages`, `swap`, `create_ssh_key`) are host
 bootstrap, not app-specific — see `setup.yml`/`initial.yml`. Roles for stacks
 not currently in use (Flask, PHP, plain background workers, public-repo
 static sites) were removed; check `git log -- ops/my-server/roles/` if one
