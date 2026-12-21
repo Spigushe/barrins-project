@@ -4,7 +4,7 @@
 
 | Field | Value |
 | --- | --- |
-| Status | **Mitigated** -- service self-recovered 2026-12-20 ~09:54 UTC; code and infra fixes written, not yet deployed (see Follow-ups) |
+| Status | **Resolved** 2026-12-21 -- service self-recovered 2026-12-20 ~09:54 UTC; code fixes released in v2.1.0 and deployed to production, swap and `MemoryMax=` live on the host. Non-blocking follow-ups below. |
 | Severity | Major -- every site on `146.59.146.57` (all Barrin's vhosts, SSH included) timed out for ~10 minutes |
 | Detected | 2026-12-20, external uptime monitor: Amsterdam, London and Frankfurt probes all `Timeout (10 sec)` from 09:44 to 09:54 UTC (10:44-10:54 Paris) |
 | Service restored | 2026-12-20 09:53:27 UTC -- systemd restarted `api.service` after the kernel OOM-killed it |
@@ -122,12 +122,21 @@ and a single request was enough.
   `fastapi_backend` unit (default `1G`, `barrins_api` `3G`) --
   branch `proj/ops-memory-limits`, value raised on
   `proj/ops-api-memory-max`.
+- [x] Released in **v2.1.0** (tag on `main`, 2026-12-21) and deployed to
+  production pinned to that tag, after a fresh `postgres_backup` run:
+  `barrins_identity` (SSO migration `b8c9d0e1f2a3`), `barrins_api`,
+  Goblin Guide, Tamiyo Scroll, Tolaria News and the docs site. Checked
+  after the deploy: `api` and `identity` on `v2.1.0`; `MemoryMax` 3G on
+  `api` and `api-staging`, 1G on `identity` and `identity-staging`;
+  `/openapi.json` answers `404` on both production APIs; an unfiltered
+  `GET /bff/tolaria-news/decks/staples` answers `200` in 4.2 s (36-41 s
+  for the same route on the old code, 2026-12-20); `/health` ok.
 
 ## Follow-ups
 
-- [ ] Release and deploy `barrins_api` with the three code fixes, and
-  `barrins_identity` with its hidden docs (production deploys the latest
-  release tag only).
+- [x] Release and deploy `barrins_api` with the three code fixes, and
+  `barrins_identity` with its hidden docs: v2.1.0, 2026-12-21 (see
+  Resolution).
 - [x] Calibrate `barrins_api`'s `MemoryMax` (2026-12-21): `memory.peak`
   was 2.52 GB since the 2026-12-20 09:53 restart, with `oom_kill 0` in
   `memory.events` (the cgroup was recreated at the restart, so this is
@@ -143,12 +152,13 @@ and a single request was enough.
   (`POST /api/v1/mtgjson/import`) took 126.5 s at 04:13 on 2026-12-21.
   `memory.peak` cannot tell them apart; the incident's single staples
   request reached 2.45 GB, so staples is the likely source.
-- [ ] A few days after v2.0.1 is deployed (the deploy restarts the unit
-  and resets `memory.peak`), re-read `memory.peak` to size `MemoryMax`
-  on the new code, MTGJSON import included.
-- [ ] Each FastAPI unit only gets its `MemoryMax=` when its own playbook
-  next runs (`barrins_api.yml` both environments, `barrins_identity.yml`,
-  `karn_jupyter.yml` for its gate).
+- [ ] A few days after the v2.1.0 deploy of 2026-12-21 (it restarted the
+  unit and reset `memory.peak`), re-read `memory.peak` to size
+  `MemoryMax` on the new code, MTGJSON import included.
+- [x] `MemoryMax=` applied by each unit's own playbook on 2026-12-21:
+  `barrins_api.yml` and `barrins_identity.yml`, both environments.
+- [ ] The Karn Jupyter gate (`karn_jupyter_gate`) gets its `1G`
+  `MemoryMax=` at the next `karn_jupyter.yml` run.
 - [ ] Review the other public Tolaria News routes for the same
   load-every-line pattern (`resolved_cards` is shared with
   `tournaments`; `/decks/commanders` took 3 s for the crawler).
