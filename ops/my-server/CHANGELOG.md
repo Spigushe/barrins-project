@@ -16,8 +16,8 @@ section of the docs site for details.
 - `fastapi_backend_memory_max` (`roles/fastapi_backend/`, default `1G`):
   `MemoryMax=` on every FastAPI unit, so a runaway process is killed and
   restarted by systemd alone instead of exhausting the host. `barrins_api`
-  gets `1536M` (the daily MTGJSON import runs in-process), to recalibrate
-  from the unit's measured `memory.peak`.
+  gets `3G`: the daily MTGJSON import runs in-process, and production's
+  measured `memory.peak` was 2.52 GB in normal operation.
 - `ops/my-server/karn_jupyter.yml` + a new `roles/karn_jupyter/` role
   (T9, ADR-21): JupyterLab over Karn Tablets' data at
   `karn-jupyter.barrins-codex.org`, behind an `apps/identity_gate`
