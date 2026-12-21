@@ -119,19 +119,27 @@ and a single request was enough.
 - [x] `pool_recycle=1800` on `barrins_api`'s engine, so backends that grew
   are closed within 30 minutes (same branch).
 - [x] `roles/swap/` (2G, `vm.swappiness=10`) and `MemoryMax=` on every
-  `fastapi_backend` unit (default `1G`, `barrins_api` `1536M`) --
-  branch `proj/ops-memory-limits`.
+  `fastapi_backend` unit (default `1G`, `barrins_api` `3G`) --
+  branch `proj/ops-memory-limits`, value recalibrated on
+  `proj/ops-api-memory-max`.
 
 ## Follow-ups
 
 - [ ] Release and deploy `barrins_api` with the three code fixes, and
   `barrins_identity` with its hidden docs (production deploys the latest
   release tag only).
-- [ ] Calibrate `barrins_api`'s `MemoryMax`: read
-  `/sys/fs/cgroup/system.slice/api.service/memory.peak` (peak since the
-  09:53 restart, tonight's MTGJSON import included) before deploying the
-  unit change; `1536M` is a starting value.
-- [ ] `ansible-playbook setup.yml --tags swap` on the host.
+- [x] Calibrate `barrins_api`'s `MemoryMax` (2026-12-21): `memory.peak`
+  was 2.52 GB since the 2026-12-20 09:53 restart, with `oom_kill 0` in
+  `memory.events` (the cgroup was recreated at the restart, so this is
+  normal operation, MTGJSON import included, not the incident) and
+  ~0.5 GB of anon memory at rest. The first value, `1536M`, would have
+  killed the API; raised to `3G`. `identity.service` peaked at 159 MB,
+  well under its `1G` default.
+- [x] `ansible-playbook setup.yml --tags swap` on the host (2026-12-21):
+  2 GiB swap active, `vm.swappiness=10`.
+- [ ] Find what drove `api.service` to 2.52 GB after the restart: the
+  MTGJSON import, or another heavy request on the old code (check
+  `journalctl -u api` around the import and nginx's access log).
 - [ ] Each FastAPI unit only gets its `MemoryMax=` when its own playbook
   next runs (`barrins_api.yml` both environments, `barrins_identity.yml`,
   `karn_jupyter.yml` for its gate).
