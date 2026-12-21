@@ -269,7 +269,7 @@ for Goblin Guide — "which apps can this user open" is a backend decision
 | --- | --- | --- | --- |
 | GET | `/.well-known/jwks.json` | none | JWKS document (RFC 7517), domain root |
 | GET | `/health` | none | `{"status": "ok"}` |
-| GET | `/` | none | `301` → `/docs` |
+| GET | `/` | none | `301` → `/docs`; `404` in production, where `/docs`, `/redoc` and `/openapi.json` are not served |
 
 ### 4.9 Batch user directory (ADR-20)
 

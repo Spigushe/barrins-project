@@ -1,9 +1,15 @@
 """FastAPI application entry point and configuration.
 
 Endpoints:
-    - GET /: Redirects to /docs (API documentation)
+    - GET /: Redirects to /docs (API documentation); 404 in production
     - GET /health: Liveness check (constitution §31.2)
     - GET /.well-known/jwks.json: Public key discovery
+
+The interactive documentation (/docs, /redoc) and the schema it reads
+(/openapi.json) are not served in production: they hand any crawler a map
+of every route (a crawler walking barrins_api's /openapi.json triggered
+the 2026-12-20 OOM). Development and staging keep them, so the password
+rule published in the schema stays readable there.
 """
 
 import time
@@ -11,7 +17,7 @@ import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from slowapi.middleware import SlowAPIMiddleware
@@ -46,6 +52,9 @@ app = FastAPI(
     version=settings.base.version,
     debug=settings.is_debug,
     lifespan=lifespan,
+    docs_url="/docs" if settings.exposes_api_docs else None,
+    redoc_url="/redoc" if settings.exposes_api_docs else None,
+    openapi_url="/openapi.json" if settings.exposes_api_docs else None,
 )
 
 register_exception_handlers(app)
@@ -89,7 +98,10 @@ app.add_middleware(
 
 @app.get("/")
 def read_root() -> RedirectResponse:
-    return RedirectResponse(url="/docs", status_code=301)
+    # No /docs to redirect to in production (see the module docstring).
+    if not settings.exposes_api_docs:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+    return RedirectResponse(url="/docs", status_code=status.HTTP_301_MOVED_PERMANENTLY)
 
 
 @app.get("/health")
