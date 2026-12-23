@@ -104,6 +104,4 @@
           - "identity must be in cookie mode (REFRESH_COOKIE_ENABLED=true,"
           - "REFRESH_COOKIE_DOMAIN={{ identity_domain }}). Then redeploy"
           - "identity: 'ansible-playbook barrins_identity.yml{{ ' -e deploy_env=staging' if deploy_env == 'staging' else '' }}'."
-          - "barrins_api must be cut over too — see"
-          - "docs/content/ops/deployment/identity-cutover.md."
       tags: [frontend, deploy]
