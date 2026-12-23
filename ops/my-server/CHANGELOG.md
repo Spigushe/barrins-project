@@ -3,6 +3,17 @@
 Format: Keep a Changelog + Semantic Versioning — see the Changelog
 section of the docs site for details.
 
+## [Unreleased]
+
+### Removed
+
+- Two stale reminders printed by `barrins_api.yml`. The first said the
+  playbook never runs Alembic, but `fastapi_backend` applies
+  `alembic upgrade head` on every deploy. The second warned about the
+  ADR-20 identity cutover, which reached production with v2.0.0. Also
+  removed: the matching "barrins_api must be cut over too" line in
+  `tamiyo_scroll.yml`'s identity reminder.
+
 ## [2.1.0] - 2026-12-21
 
 ### Added

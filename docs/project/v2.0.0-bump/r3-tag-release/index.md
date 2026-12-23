@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | **Target** | `v2.0.0` tag, GitHub Release | / |
 | **Initial date** | 2026-09-06 | / |
-| **Status** | 🟡 Tag done, release drafted — publish deferred to R4 | / |
+| **Status** | ✅ Done — tag 2026-09-06, release published 2026-12-21 | Published as history, not "Latest": superseded the same day by `v2.1.0` |
 | **Source** | Mirrors v1.0.0's B5 | / |
 | **Dependency** | R2 | Blocks R4 |
 
@@ -38,8 +38,11 @@ statement originally described.
       **draft**, not published — it links `tolaria.barrins-codex.org`
       and the one-account flow, neither of which is live in production
       until R4 deploys them.
-- [ ] Publish the draft release for real once R4 completes and those
-      URLs resolve.
+- [X] Publish the draft release for real once R4 completes and those
+      URLs resolve. Published 2026-12-21 with `--latest=false`: by then
+      both URLs had long been live, and `v2.1.0` (cut the same day, see
+      R4) took the "Latest" slot. `v2.0.0` stays on the releases page as
+      the Morningtide announcement.
 - [X] Immediately backport this item's "done" confirmation to `staging`
       once written on `main` (§3.1) — same reasoning as R2's equivalent
       task, don't let it accumulate.
@@ -47,8 +50,9 @@ statement originally described.
 ## UAT (manual)
 
 - [X] Tag matches `main`'s HEAD from R2 (`116573c25c26ab273fbf3c6b22c2b83d71bd806f`).
-- [ ] GitHub Release page shows correct, complete notes and is public —
-      checked once published (post-R4).
+- [X] GitHub Release page shows correct, complete notes and is public —
+      checked once published (2026-12-21): `v2.0.0 "Morningtide"`
+      public, `v2.1.0` marked Latest.
 
 ## Non-regression tests
 
